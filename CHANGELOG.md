@@ -9,7 +9,7 @@ once it has proven itself (Actions > Promote to stable). Services run stable.
 
 ## Unreleased
 
-- Behind the scenes (nothing to see yet): the side chain input now also works for plugins running in their own process, and survives the plugin's helper restarting after a crash. A new test plugin whose side chain can't be switched off checks that a plugin with no source set gets silence, not input 1. The screen to pick the source and the Client come next (#55).
+- Behind the scenes (nothing to see yet): the side chain input now also works for plugins running in their own process, and survives the plugin's helper restarting after a crash. A new test plugin whose side chain can't be switched off checks that a plugin with no source set gets silence, not input 1 (and a plugin like that is now left with its side chain on instead of in a layout it refuses). The screen to pick the source and the Client come next (#55).
 - How LiveRack is tested changed (nothing in the app): the `reconfig` test sometimes crashed the test server because the test's fake audio thread walked the driver list while the test added and removed drivers. In the real app each driver's audio runs on its own device thread and never walks that list, so I found no matching crash there (#67).
 
 - The Companion module is now version 0.1.1. The one in 0.31.0 still said 0.1.0, so Companion refused to import it over the old one (#73). The release steps now bump it whenever the module changes.

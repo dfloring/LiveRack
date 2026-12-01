@@ -134,15 +134,19 @@ void Isolation::requestLayout (juce::AudioPluginInstance& plugin, int ins, int o
     };
 
     // The side chain gets what the plugin asks for (its default), else mono, else stereo; if it
-    // refuses all of them the plugin runs without one
+    // refuses all of them the plugin runs without one. A plugin whose side chain can't be switched
+    // off keeps it on without a source (the rack feeds it silence) rather than stay in a layout it refuses
+    const bool hasBus = plugin.getBusCount (true) > 1;
     juce::Array<juce::AudioChannelSet> scs;
-    if (sidechain && plugin.getBusCount (true) > 1)
+    auto addOn = [&]
     {
         scs.add (plugin.getBus (true, 1)->getDefaultLayout());
         scs.add (juce::AudioChannelSet::mono());
         scs.add (juce::AudioChannelSet::stereo());
-    }
+    };
+    if (sidechain && hasBus) addOn();
     scs.add (juce::AudioChannelSet::disabled());
+    if (! sidechain && hasBus) addOn();
 
     for (auto& sc : scs)
     {
