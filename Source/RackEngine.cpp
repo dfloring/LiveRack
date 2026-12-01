@@ -1386,7 +1386,8 @@ RackEngine::SlotSidechain RackEngine::getSlotSidechain (int rack, int slot) cons
         return sc;
 
     auto& node = *r->slots[(size_t) slot];
-    sc.available = node.getProcessor()->getBusCount (true) > 1;
+    auto* isolated = dynamic_cast<IsolatedPlugin*> (node.getProcessor());
+    sc.available = node.getProcessor()->getBusCount (true) > 1 && (isolated == nullptr || isolated->hasSidechainBus());
     sc.driver = (int) node.properties.getWithDefault ("scDriver", 0);
     sc.input = (int) node.properties.getWithDefault ("scInput", -1);
     sc.channels = Rack::sidechainChannels (node);

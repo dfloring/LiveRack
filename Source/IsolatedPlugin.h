@@ -55,7 +55,8 @@ public:
     // showing the plugin's window lets those through instead of typing them
     static std::function<bool (const juce::KeyPress&)> isAppShortcut;
 
-    void requestLayout (int ins, int outs);
+    void requestLayout (int ins, int outs, bool sidechain = false);
+    bool hasSidechainBus() const        { return pluginHasSidechain; } // the plugin can take a side chain input
     void crashHelper();                 // test: makes the helper crash
     bool isRunning() const              { return alive.load(); }
     int  getRestartCount() const        { return restarts; }
@@ -117,6 +118,7 @@ private:
     void connectionLost();                              // connection thread
     void handleEvent (int type, const juce::MemoryBlock& payload); // message thread
     void handOff (juce::AudioBuffer<float>&, juce::MidiBuffer&, bool bypassed);
+    void setHostLayout (int ins, int outs, int sidechainChannels);
     void sendParam (int index, float value);
     void applyParamChanges (juce::InputStream&);
     void timerCallback() override;
@@ -150,6 +152,7 @@ private:
     bool hasState = false;
     double preparedRate = 0.0;
     int preparedBlock = 0, wantedIns = 2, wantedOuts = 2;
+    bool wantedSidechain = false, usedSidechain = false, pluginHasSidechain = false;
     bool wantPrepared = false, wantWindow = false, gaveUp = false;
     bool pluginAcceptsMidi = false, pluginProducesMidi = false;
     std::atomic<bool> expectingLoss { false };
