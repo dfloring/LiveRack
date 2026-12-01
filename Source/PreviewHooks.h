@@ -2256,12 +2256,16 @@ struct PreviewHooks
         if (auto* p = dynamic_cast<IsolatedPlugin*> (e.getPlugin (rackI, 0)))
         {
             p->crashHelper();
-            for (int i = 0; i < 50 && p->getRestartCount() < 1; ++i)
-                juce::MessageManager::getInstance()->runDispatchLoopUntil (100);
-            juce::MessageManager::getInstance()->runDispatchLoopUntil (3000); // the new helper loading
-            feed ({ { 0, 0.1f }, { 1, 0.3f }, { 8, 0.05f } });
-            sidechainSay ("isolated, after a crash: restarts " + juce::String (p->getRestartCount()) + " out " + level (8)
-                          + " (expect 1, 0.350)");
+            juce::Timer::callAfterDelay (6000, [&m, rackI]
+            {
+                auto& en = m.engine;
+                juce::AudioBuffer<float> in2 (16, 480), out2 (16, 480);
+                for (int i = 0; i < 480; ++i) { in2.setSample (0, i, 0.1f); in2.setSample (1, i, 0.3f); in2.setSample (8, i, 0.05f); }
+                for (int k = 0; k < 4; ++k) en.previewProcess (in2, out2);
+                auto* ip = dynamic_cast<IsolatedPlugin*> (en.getPlugin (rackI, 0));
+                sidechainSay ("isolated, after a crash: restarts " + juce::String (ip != nullptr ? ip->getRestartCount() : -1) + " out "
+                              + juce::String (out2.getSample (8, 400), 3) + " (expect 1, 0.350)");
+            });
         }
 
         // No source, bus stays on: silence on the key, not input 1 (which carries 0.1)
