@@ -1,4 +1,5 @@
 #pragma once
+#include <set>
 #include "IsolatedPlugin.h"
 #include "ServerMode.h"
 #include "SocketUtil.h"
@@ -9,6 +10,7 @@
 #include "PluginsPanel.h"
 #include "ConsoleLinkPanel.h"
 #include "RoutingMatrix.h"
+#include "RoutingScreen.h"
 #include "SnapshotsPanel.h"
 // Only compiled into Linux preview builds (LIVERACK_PREVIEW_HOOKS=1), used to
 // set up a sample session, feed a test signal through it, and open dialogs
@@ -123,7 +125,7 @@ struct PreviewHooks
                 const auto a = live.getRackConfig (r), b = e.getRackConfig (r);
                 same = same && a.name == b.name && a.stereo == b.stereo && a.monoToStereo == b.monoToStereo && a.driver == b.driver
                        && a.input[0] == b.input[0] && a.input[1] == b.input[1] && a.output[0] == b.output[0] && a.output[1] == b.output[1]
-                       && a.consoleChannel == b.consoleChannel && a.recallSafe == b.recallSafe && a.colourIndex == b.colourIndex
+                       && a.consoleChannel == b.consoleChannel && a.consoleChannel2 == b.consoleChannel2 && a.recallSafe == b.recallSafe && a.colourIndex == b.colourIndex
                        && a.latencyGroup == b.latencyGroup && live.isRackBypassed (r) == e.isRackBypassed (r)
                        && live.getNumSlots (r) == e.getNumSlots (r) && live.getStereoPoint (r) == e.getStereoPoint (r)
                        && std::abs (live.getRackTotalLatencyMs (r) - e.getRackTotalLatencyMs (r)) < 0.01;
@@ -393,6 +395,101 @@ struct PreviewHooks
         });
     }
 
+    // The Routing screen's Console links tab: linking racks to console channels,
+    // here and over the network, and the console following either channel of a stereo rack
+    static inline std::unique_ptr<RemoteConnection> linksLive;
+    static inline std::unique_ptr<ConsoleLinksGrid> linksRemote;
+
+    static void consoleLinksTest (MainComponent& m)
+    {
+        auto& e = m.engine;
+        auto say = [] (const juce::String& t) { std::cerr << "LINKS " << t << std::endl; };
+
+        ConsoleLink::Settings cs;
+        cs.type = ConsoleLink::Type::yamahaRcp;
+        cs.address = "127.0.0.1";
+        m.consoles[0]->setSettings (cs);
+
+        int st = -1, a = -1, b = -1;
+        for (int r = 0; r < e.getNumRacks(); ++r)
+        {
+            if (e.getRackConfig (r).stereo) { if (st < 0) st = r; }
+            else if (a < 0) a = r;
+            else if (b < 0) b = r;
+        }
+
+        m.showRouting (a);
+        auto& screen = *m.routingScreen;
+        say ("tabs: Patch shown " + juce::String (screen.matrix.isVisible() ? 1 : 0) + " (expect 1), links shown " + juce::String (screen.links.isVisible() ? 1 : 0) + " (expect 0)");
+        screen.linksTab.onClick();   // the tab's own handler; triggerClick() is asynchronous
+        say ("after the Console links tab: Patch shown " + juce::String (screen.matrix.isVisible() ? 1 : 0) + " (expect 0), links shown "
+             + juce::String (screen.links.isVisible() ? 1 : 0) + " (expect 1), rows " + juce::String (screen.links.numRows()) + " (expect 104)");
+        auto& grid = screen.links;
+
+        // Each rack's name must sit over its own column (it was drawn one column to the left)
+        {
+            int inside = 0;
+            for (int c = 0; c < 4; ++c)
+                if (ConsoleLinksGrid::headerColumn (c).toFloat().contains (ConsoleLinksGrid::headerLabelOnScreen (c))) ++inside;
+            say ("rack names sit over their own columns: " + juce::String (inside) + " of 4 (expect 4)");
+        }
+
+        grid.toggleLink (a, 5);
+        say ("mono rack linked to 5: " + juce::String (e.getRackConfig (a).consoleChannel) + " (expect 5)");
+        grid.toggleLink (a, 6);
+        say ("mono rack clicked on 6: moves to " + juce::String (e.getRackConfig (a).consoleChannel) + " (expect 6)");
+        grid.toggleLink (b, 6);
+        say ("another rack takes 6: it has " + juce::String (e.getRackConfig (b).consoleChannel) + ", the first has " + juce::String (e.getRackConfig (a).consoleChannel) + " (expect 6, 0)");
+        grid.toggleLink (b, 6);
+        say ("click on its own cell unlinks: " + juce::String (e.getRackConfig (b).consoleChannel) + " (expect 0)");
+
+        grid.toggleLink (st, 10);
+        grid.toggleLink (st, 11);
+        auto c = e.getRackConfig (st);
+        say ("stereo rack, two clicks: L " + juce::String (c.consoleChannel) + " R " + juce::String (c.consoleChannel2) + " (expect 10, 11)");
+        grid.toggleLink (st, 12);
+        c = e.getRackConfig (st);
+        say ("a third click replaces R: L " + juce::String (c.consoleChannel) + " R " + juce::String (c.consoleChannel2) + " (expect 10, 12)");
+        m.selectedRack = a;
+        m.selectRackForChannel (0, 12);
+        say ("the console selects channel 12 (the right side): selected rack is the stereo one " + juce::String (m.selectedRack == st ? 1 : 0) + " (expect 1)");
+        grid.toggleLink (st, 10);
+        c = e.getRackConfig (st);
+        say ("click on L unlinks it: L " + juce::String (c.consoleChannel) + " R " + juce::String (c.consoleChannel2) + " (expect 0, 12)");
+        // A stereo rack turned mono must let go of its right channel
+        c = e.getRackConfig (st);
+        c.stereo = false;
+        e.setRackConfig (st, c);
+        m.selectedRack = a;
+        m.selectRackForChannel (0, 12);
+        say ("rack turned mono: the console on its old right channel 12 selects it " + juce::String (m.selectedRack == st ? 1 : 0) + " (expect 0)");
+        grid.toggleLink (a, 73);
+        say ("first mix row links as 73: " + juce::String (e.getRackConfig (a).consoleChannel) + " (expect 73), label '" + grid.rowLabel (73) + "'");
+
+        // The same grid on a connection to the server
+        linksLive = std::make_unique<RemoteConnection> ("127.0.0.1", m.webRemote.getPort());
+        juce::Timer::callAfterDelay (2500, [b]
+        {
+            linksRemote = std::make_unique<ConsoleLinksGrid> (*linksLive);
+            say2 ("remote grid rows " + juce::String (linksRemote->numRows()) + " (expect 104)");
+            linksRemote->toggleLink (b, 7);
+        });
+        juce::Timer::callAfterDelay (4000, [&m, a, b]
+        {
+            const auto cb = m.engine.getRackConfig (b);
+            say2 ("over the network: rack linked to 7 on the server " + juce::String (cb.consoleChannel) + " (expect 7)");
+            linksRemote->toggleLink (a, 7);
+        });
+        juce::Timer::callAfterDelay (5500, [&m, a, b]
+        {
+            const auto ca = m.engine.getRackConfig (a), cb = m.engine.getRackConfig (b);
+            say2 ("over the network: 7 moved to the other rack " + juce::String (ca.consoleChannel) + ", the first has " + juce::String (cb.consoleChannel) + " (expect 7, 0)");
+            const auto copy = linksLive->getRackConfig (a);
+            say2 ("the copy sees " + juce::String (copy.consoleChannel) + " (expect 7)");
+        });
+    }
+    static void say2 (const juce::String& t) { std::cerr << "LINKS " << t << std::endl; }
+
     // Devices (the driver cards) and a driver's settings, over the network
     struct RemoteDevicesWindow : public juce::DocumentWindow, private juce::ChangeListener
     {
@@ -580,6 +677,13 @@ struct PreviewHooks
                 checkSame = c1[i].title == c2[i].title && c1[i].state == c2[i].state && c1[i].fixLabel == c2[i].fixLabel;
             std::cerr << "RSET server check " << c1.size() << " items same " << checkSame << std::endl;
 
+            const auto b1 = ServerCheck::getBeforeService (live), b2 = ServerCheck::getBeforeService (here);
+            bool beforeSame = b1.size() == b2.size();
+            for (size_t i = 0; beforeSame && i < b1.size(); ++i)
+                beforeSame = b1[i].title == b2[i].title && b1[i].light == b2[i].light;
+            std::cerr << "RSET before the service " << b1.size() << " rows same " << beforeSame << " first '" << (b1.empty() ? "" : b1[0].title)
+                      << "' last '" << (b1.empty() ? "" : b1.back().title) << "'" << std::endl;
+
             live.refreshDriverOptions();   // brings the networks too
 
             // Changes from the network
@@ -720,7 +824,7 @@ struct PreviewHooks
         if (open == "console")  m.showConsoleSettings (0);
         if (open == "devices")  m.showDevices();
         if (open == "routing")  { m.select (2, 0); m.showRouting (2); }
-        if (open == "routingout") { m.showRouting (6); m.routingMatrix->outputs = true; m.routingMatrix->refresh(); }
+        if (open == "routingout") { m.showRouting (6); m.routingScreen->matrix.outputs = true; m.routingScreen->matrix.refresh(); }
         if (open == "scope")    m.showScope();
         if (open == "fullview") { m.select (0, 1); m.setFullView (true); m.stepRack (1); m.stepRack (1); m.stepRack (-1);
                                   std::cerr << "STEP selected " << m.selectedRack << " (expect 1)" << std::endl;
@@ -754,6 +858,7 @@ struct PreviewHooks
         }
         if (open == "overview") overviewTest (m);
         if (open == "remoterouting") openRemoteRouting (m);
+        if (open == "consolelinks") consoleLinksTest (m);
         if (open == "remotedevices") openRemoteDevices (m);
         if (open == "remotesetup") remoteSetupTest (m);
         if (open == "remoteplugins") remotePluginsTest (m);
@@ -777,6 +882,112 @@ struct PreviewHooks
             static std::unique_ptr<Feeder> feeder;
             feeder = std::make_unique<Feeder> (m);
             juce::Timer::callAfterDelay (3000, [&m] { m.showDevices(); });
+        }
+        if (open == "sidechain") sidechainTest (m);
+        if (open == "bigblock")
+        {
+            // A block larger than the rack buffer must not resize (allocate in) it
+            m.engine.previewPrepare (48000.0, 128);
+            juce::AudioBuffer<float> small (16, 128), big (16, 8192), out (16, 8192);
+            small.clear();
+            big.clear();
+            m.engine.previewProcess (small, out);
+            const auto* before = m.engine.previewRackBuffer (0);
+            m.engine.previewProcess (big, out);
+            const auto* afterBig = m.engine.previewRackBuffer (0);
+            m.engine.previewProcess (small, out);
+            const auto* afterSmall = m.engine.previewRackBuffer (0);
+            std::cerr << "BIGBLOCK buffer kept after 8192-sample block " << (before == afterBig)
+                      << ", after a small one " << (before == afterSmall) << " (expect 1, 1)" << std::endl;
+        }
+        if (open == "palette")
+        {
+            // 16 rack colours: distinct, readable under the ink, the old eight unchanged in order, Automatic stays on the first eight
+            auto lum = [] (juce::Colour c)
+            {
+                auto lin = [] (float v) { return v <= 0.03928f ? v / 12.92f : std::pow ((v + 0.055f) / 1.055f, 2.4f); };
+                return 0.2126f * lin (c.getFloatRed()) + 0.7152f * lin (c.getFloatGreen()) + 0.0722f * lin (c.getFloatBlue());
+            };
+            const float inkLum = lum (Theme::inkOnLit);
+            float worst = 100.0f;
+            std::set<juce::uint32> seen;
+            bool namesOk = true;
+            for (int i = 0; i < RackStripsView::numColours; ++i)
+            {
+                const auto c = RackStripsView::colourForIndex (i);
+                seen.insert (c.getARGB());
+                worst = juce::jmin (worst, (lum (c) + 0.05f) / (inkLum + 0.05f));
+                namesOk = namesOk && RackStripsView::colourName (i).isNotEmpty();
+            }
+            RackConfig cfg;
+            std::cerr << "PALETTE count " << RackStripsView::numColours << " distinct " << (int) seen.size()
+                      << " names " << namesOk << " worst contrast vs ink " << (worst >= 4.5f ? "ok" : "LOW")
+                      << " blue " << RackStripsView::colourForIndex (0).toDisplayString (false)
+                      << " silver " << RackStripsView::colourForIndex (15).toDisplayString (false)
+                      << " auto rack 9 -> " << cfg.effectiveColour (9) << " rack 3 -> " << cfg.effectiveColour (3)
+                      << " chosen 12 -> " << ([&] { RackConfig c2; c2.colourIndex = 12; return c2.effectiveColour (2); })()
+                      << " strip " << Theme::strip.toDisplayString (false) << " meter " << Theme::meterBack.toDisplayString (false)
+                      << " (expect 16, 16, 1, ok, 2F8CFF, CFD6DE, 1, 3, 12, 101316, 07080A)" << std::endl;
+        }
+        if (open == "reconfig")
+        {
+            // Racks are reconfigured while the audio runs; the audio thread must not wait on it
+            m.engine.previewPrepare (48000.0, 128);
+            struct Audio : juce::Thread
+            {
+                RackEngine& e;
+                RackEngine::Driver& driver0; // not e.previewProcess: that walks the driver list, which this test changes
+                std::atomic<double> worstMs { 0.0 };
+                std::atomic<int> blocks { 0 };
+                explicit Audio (RackEngine& en) : juce::Thread ("reconfig audio"), e (en), driver0 (en.previewFirstDriver()) {}
+                void run() override
+                {
+                    juce::AudioBuffer<float> in (16, 128), out (16, 128);
+                    in.clear();
+                    while (! threadShouldExit())
+                    {
+                        const auto t = juce::Time::getMillisecondCounterHiRes();
+                        e.previewProcessFirstDriver (driver0, in, out);
+                        const auto ms = juce::Time::getMillisecondCounterHiRes() - t;
+                        if (ms > worstMs.load()) worstMs = ms;
+                        ++blocks;
+                        wait (2);
+                    }
+                }
+            };
+            static std::unique_ptr<Audio> audio;
+            audio = std::make_unique<Audio> (m.engine);
+            audio->startThread();
+
+            juce::Timer::callAfterDelay (500, [&m]
+            {
+                for (int i = 0; i < 20; ++i)
+                {
+                    auto c = m.engine.getRackConfig (3);
+                    c.stereo = ! c.stereo;
+                    m.engine.setRackConfig (3, c);
+                    juce::Thread::sleep (20);
+                }
+
+                // configureRack (removeDriver, previewPrepare) is what #28 changed; the rack
+                // prepare is slowed to 150 ms (LIVERACK_TEST_PREPARE_MS), so holding the
+                // audio lock through it would stall the audio thread for that long
+                for (int i = 0; i < 2; ++i)
+                {
+                    const int d = m.engine.addDriver();
+                    m.engine.removeDriver (d);
+                    m.engine.previewPrepare (48000.0, 128);
+                }
+
+                juce::Timer::callAfterDelay (500, []
+                {
+                    const auto worst = audio->worstMs.load();
+                    const auto blocks = audio->blocks.load();
+                    audio->stopThread (2000);
+                    std::cerr << "RECONFIG 20 changes, 2 driver removals and 2 re-prepares, " << blocks << " blocks ran; longest block "
+                              << (int) worst << " ms, under 100 ms " << (worst < 100.0) << " (expect 1)" << std::endl;
+                });
+            });
         }
         if (open == "servercheck")
         {
@@ -881,6 +1092,26 @@ struct PreviewHooks
                     link.follow = false; link.send = false;
                     m.midi->setSnapshotLink (link);
                     m.recallScene (2);
+                }
+                // MIDI Learn on the Snapshots screen: a note recalls snapshot 10, no User Key
+                {
+                    m.scopeEditor->select (10);
+                    juce::TextButton* learn = nullptr;
+                    for (auto* c : m.scopeEditor->getChildren())
+                        if (auto* b = dynamic_cast<juce::TextButton*> (c))
+                            if (b->getButtonText().startsWith ("MIDI Learn"))
+                                learn = b;
+                    std::cerr << "SNAP learn button " << (learn != nullptr) << " enabled " << (learn != nullptr && learn->isEnabled()) << std::endl;
+                    if (learn != nullptr)
+                        learn->onClick();   // the click handler itself: a posted click can be late while the app is busy starting
+                    juce::Timer::callAfterDelay (200, [&m]
+                    {
+                        std::cerr << "SNAP learning " << m.midi->isLearning() << " '" << m.midi->getLearnText() << "'" << std::endl;
+                        m.midi->handle ({ "Test pad", juce::MidiMessage::noteOn (1, 72, (juce::uint8) 100) });
+                        m.recallScene (2);
+                        m.midi->handle ({ "Test pad", juce::MidiMessage::noteOn (1, 72, (juce::uint8) 100) });
+                        std::cerr << "SNAP note 72 -> current " << m.currentScene << " (expect 10) trigger '" << m.midi->describeTriggerFor (10) << "'" << std::endl;
+                    });
                 }
                 if (open == "snapshotspick")
                     juce::Timer::callAfterDelay (300, [&m]
@@ -1095,6 +1326,158 @@ struct PreviewHooks
                     m.closeRemoteView (t->a);
                     t->a = nullptr;
                 });
+            });
+
+        if (open == "isolateall")
+            juce::Timer::callAfterDelay (800, [&m]
+            {
+                // One switch isolates every plugin (loaded and added later, kept in the show
+                // file, off in a new show); then a helper crashes while audio keeps flowing.
+                auto& e = m.engine;
+                auto countIsolated = [&e]
+                {
+                    int total = 0, iso = 0;
+                    for (int r = 0; r < e.getNumRacks(); ++r)
+                        for (int sl = 0; sl < e.getNumSlots (r); ++sl)
+                        {
+                            ++total;
+                            iso += e.isSlotIsolated (r, sl) ? 1 : 0;
+                        }
+                    return std::pair<int, int> (total, iso);
+                };
+                auto [total0, iso0] = countIsolated();
+                std::cerr << "ISOALL before: isolated " << iso0 << " of " << total0 << " (expect 0), switch " << e.isIsolateAll() << " (expect 0)" << std::endl;
+
+                m.setIsolateAll (true);
+                auto [total1, iso1] = countIsolated();
+                std::cerr << "ISOALL on: all isolated " << (iso1 == total1 && total1 > 0) << " switch " << e.isIsolateAll() << " (expect 1, 1)" << std::endl;
+
+                juce::String err;
+                const bool added = e.addPlugin (0, e.getSlotDescription (0, 0), err);
+                const int last = e.getNumSlots (0) - 1;
+                std::cerr << "ISOALL added later: ok " << added << " isolated " << e.isSlotIsolated (0, last) << " (expect 1, 1) '" << err << "'" << std::endl;
+
+                auto f = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("Isolate All Test.liverack");
+                f.deleteFile();
+                e.setShowFile (f);
+                m.saveShow (false);
+                m.startNewShow();
+                std::cerr << "ISOALL new show: switch " << e.isIsolateAll() << " (expect 0)" << std::endl;
+                m.openShowFile (f);
+                auto [total2, iso2] = countIsolated();
+                std::cerr << "ISOALL reopened: switch " << e.isIsolateAll() << " all isolated " << (iso2 == total2 && total2 > 0) << " (expect 1, 1)" << std::endl;
+
+                // A plugin that couldn't move to a helper is saved as not isolated while the switch
+                // is on; reopening must keep it where it was, not force it into a helper (#32).
+                {
+                    juce::String err2;
+                    e.setSlotIsolated (0, 0, false, err2);
+                    auto f2 = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("Isolate All Mixed Test.liverack");
+                    f2.deleteFile();
+                    e.setShowFile (f2);
+                    m.saveShow (false);
+                    const int slotsBefore = e.getNumSlots (0);
+                    m.startNewShow();
+                    m.openShowFile (f2);
+                    std::cerr << "ISOALL mixed reopen: slots " << e.getNumSlots (0) << " of " << slotsBefore
+                              << ", slot 0 isolated " << e.isSlotIsolated (0, 0) << ", slot 1 isolated " << e.isSlotIsolated (0, 1)
+                              << ", switch " << e.isIsolateAll() << " (expect same count, 0, 1, 1)" << std::endl;
+                    m.startNewShow();
+                    m.openShowFile (f);
+                }
+
+                juce::Timer::callAfterDelay (1500, [&m]
+                {
+                    auto& e = m.engine;
+                    auto* p = dynamic_cast<IsolatedPlugin*> (e.getPlugin (0, 1));
+                    if (p == nullptr) { std::cerr << "ISOALL crash test: no isolated plugin" << std::endl; return; }
+
+                    e.previewPrepare (48000.0, 128);
+                    struct Audio : juce::Thread
+                    {
+                        RackEngine& e;
+                        std::atomic<int> blocks { 0 }, silent { 0 };
+                        explicit Audio (RackEngine& en) : juce::Thread ("isolateall audio"), e (en) {}
+                        void run() override
+                        {
+                            juce::AudioBuffer<float> in (16, 128), out (16, 128);
+                            double phase = 0.0;
+                            while (! threadShouldExit())
+                            {
+                                for (int i = 0; i < 128; ++i)
+                                {
+                                    const float v = 0.5f * (float) std::sin (phase);
+                                    phase += 0.05;
+                                    for (int c = 0; c < 16; ++c) in.setSample (c, i, v);
+                                }
+                                e.previewProcess (in, out);
+                                const int n = ++blocks;
+                                if (n > 20 && out.getMagnitude (0, 128) < 1.0e-4f)
+                                    ++silent;
+                                wait (3);
+                            }
+                        }
+                    };
+                    static std::unique_ptr<Audio> audio;
+                    audio = std::make_unique<Audio> (e);
+                    audio->startThread();
+
+                    juce::Timer::callAfterDelay (500, [&m, p]
+                    {
+                        std::cerr << "ISOALL crashing a plugin at block " << audio->blocks.load() << std::endl;
+                        m.engine.crashIsolatedSlot (0, 1);
+                    });
+                    juce::Timer::callAfterDelay (5000, [&m]
+                    {
+                        auto* p = dynamic_cast<IsolatedPlugin*> (m.engine.getPlugin (0, 1));
+                        const int blocks = audio->blocks.load(), silent = audio->silent.load();
+                        audio->stopThread (2000);
+                        std::cerr << "ISOALL after the crash: app alive 1, plugin restarts " << (p != nullptr ? p->getRestartCount() : -1)
+                                  << " (expect 1), passed through " << (p != nullptr ? p->getBlocksMissed() : -1)
+                                  << " blocks; audio blocks " << blocks << ", silent " << silent
+                                  << ", audio kept flowing " << (blocks > 100 && silent * 10 < blocks) << " (expect 1)" << std::endl;
+                    });
+                });
+            });
+
+        if (open == "isowatchdog")
+            juce::Timer::callAfterDelay (800, [&m]
+            {
+                // A helper that keeps crashing is given up on: the slot ends up bypassed
+                // (and says so); a single crash leaves it switched on.
+                auto& e = m.engine;
+                juce::String err;
+                const bool ok = e.setSlotIsolated (0, 1, true, err);
+                std::cerr << "ISOWATCH isolated " << ok << " bypassed " << e.isSlotBypassed (0, 1) << " (expect 1, 0) '" << err << "'" << std::endl;
+
+                struct Crasher : juce::Timer
+                {
+                    MainComponent& m;
+                    int crashes = 0, ticks = 0;
+                    explicit Crasher (MainComponent& mc) : m (mc) {}
+                    void timerCallback() override
+                    {
+                        auto* p = dynamic_cast<IsolatedPlugin*> (m.engine.getPlugin (0, 1));
+                        ++ticks;
+
+                        if (m.engine.isSlotBypassed (0, 1) || ticks > 90)
+                        {
+                            std::cerr << "ISOWATCH after " << crashes << " crashes: bypassed " << m.engine.isSlotBypassed (0, 1)
+                                      << " status '" << (p != nullptr ? p->getStatusText() : juce::String()) << "' (expect bypassed 1)" << std::endl;
+                            delete this;
+                            return;
+                        }
+
+                        if (p != nullptr && p->isRunning() && p->getRestartCount() == crashes)
+                        {
+                            if (crashes == 1)
+                                std::cerr << "ISOWATCH after one crash: bypassed " << m.engine.isSlotBypassed (0, 1) << " (expect 0)" << std::endl;
+                            ++crashes;
+                            p->crashHelper();
+                        }
+                    }
+                };
+                (new Crasher (m))->startTimer (300);
             });
 
         if (open == "isolate")
@@ -1383,6 +1766,28 @@ struct PreviewHooks
                 e.setMultiCore (true);
             });
 
+        // /liverack/ping must be answered (the Companion module reads that as "alive")
+        if (open == "oscping")
+            juce::Timer::callAfterDelay (1500, [&m]
+            {
+                static juce::DatagramSocket sock (false);
+                sock.bindToPort (0);
+                juce::OSCSender s;
+                s.connectToSocket (sock, "127.0.0.1", m.osc.getPort());
+                s.send ("/liverack/ping");
+                juce::Timer::callAfterDelay (1000, []
+                {
+                    char buf[4096];
+                    int pongs = 0, others = 0;
+                    while (sock.waitUntilReady (true, 100) > 0 && pongs + others < 2000)
+                    {
+                        const int len = sock.read (buf, sizeof (buf), false);
+                        if (len <= 0) break;
+                        if (juce::String::fromUTF8 (buf) == "/liverack/pong") ++pongs; else ++others;
+                    }
+                    std::cerr << "OSCPING pongs " << pongs << " (expect 1)" << std::endl;
+                });
+            });
         if (open == "selftest")
             juce::Timer::callAfterDelay (600, [&m] { selfTest (m); });
         if (open == "selftest2")
@@ -1683,11 +2088,11 @@ struct PreviewHooks
         m.showRouting (nr);
         auto cfg = e.getRackConfig (nr);
         cfg.input[0] = 8;
-        m.routingMatrix->autoPatchOutputs (nr, cfg, 0, 8);
-        say ("auto-patch to taken out 9: output " + juce::String (cfg.output[0] + 1) + " (expect 0 = left unpatched), note: " + m.routingMatrix->note);
+        m.routingScreen->matrix.autoPatchOutputs (nr, cfg, 0, 8);
+        say ("auto-patch to taken out 9: output " + juce::String (cfg.output[0] + 1) + " (expect 0 = left unpatched), note: " + m.routingScreen->matrix.note);
         cfg.input[0] = 14; cfg.output[0] = -1;
-        m.routingMatrix->note.clear();
-        m.routingMatrix->autoPatchOutputs (nr, cfg, 0, 14);
+        m.routingScreen->matrix.note.clear();
+        m.routingScreen->matrix.autoPatchOutputs (nr, cfg, 0, 14);
         say ("auto-patch to free out 15: output " + juce::String (cfg.output[0] + 1) + " (expect 15)");
 
         // --- Shortcuts
@@ -1696,6 +2101,127 @@ struct PreviewHooks
              + ", Cmd+Q reserved: " + juce::String ((int) Shortcuts::isReserved (juce::KeyPress ('q', juce::ModifierKeys::commandModifier, 0))));
         say ("MIDI devices added: " + juce::String ((int) m.midi->getDevices().size()) + " (expect 0 to start)");
     }
+
+    // A plugin's side chain input is fed from a driver input channel (SidechainProbe outputs
+    // its main input plus its side chain, so what reached the bus shows in the output)
+    static void sidechainTest (MainComponent& m)
+    {
+        auto& e = m.engine;
+        testSignal.reset(); // its tones would mix into ours
+        m.closeAllEditors();
+        e.clearAll();
+
+        auto find = [&e] (const juce::String& name)
+        {
+            for (auto& d : e.getKnownPlugins().getTypes())
+                if (d.name == name) return d;
+            return juce::PluginDescription {};
+        };
+        const auto probe = find ("SidechainProbe"), comp = find ("DemoCompressor");
+        juce::String err;
+
+        RackConfig a;   // mono, input 1 -> output 1
+        a.name = "Snare Top"; a.input[0] = 0; a.output[0] = 0;
+        const int rackA = e.addRack (a);
+        e.addPlugin (rackA, probe, err);
+
+        RackConfig b;   // stereo, inputs 5-6
+        b.name = "Overheads"; b.stereo = true; b.patchContiguous (4, 4);
+        const int rackB = e.addRack (b);
+        e.addPlugin (rackB, probe, err);
+
+        RackConfig d;   // mono: a plugin that reports latency, then the probe
+        d.name = "Delayed"; d.input[0] = 6; d.output[0] = 6;
+        const int rackD = e.addRack (d);
+        e.addPlugin (rackD, comp, err);
+        e.addPlugin (rackD, probe, err);
+
+        e.previewPrepare (48000.0, 480);
+
+        juce::AudioBuffer<float> in (16, 480), out (16, 480);
+        auto feed = [&] (std::initializer_list<std::pair<int, float>> levels)
+        {
+            in.clear();
+            for (auto [c, v] : levels)
+                for (int i = 0; i < 480; ++i) in.setSample (c, i, v);
+            for (int k = 0; k < 4; ++k) e.previewProcess (in, out);
+        };
+        auto level = [&out] (int c) { return juce::String (out.getSample (c, 400), 3); };
+        auto sc = [&e] (int rack) { return e.getSlotSidechain (rack, 0); };
+
+        // Inputs 1, 2, 3 carry 0.1, 0.3, 0.5
+        feed ({ { 0, 0.1f }, { 1, 0.3f }, { 2, 0.5f } });
+        sidechainSay ("no source: out " + level (0) + " (expect 0.100), available " + juce::String ((int) sc (rackA).available)
+              + " channels " + juce::String (sc (rackA).channels) + " (expect 1, 0)");
+
+        e.setSlotSidechain (rackA, 0, 0, 1);
+        feed ({ { 0, 0.1f }, { 1, 0.3f }, { 2, 0.5f } });
+        sidechainSay ("source input 2: out " + level (0) + " (expect 0.400), resolved " + juce::String ((int) sc (rackA).resolved)
+              + " channels " + juce::String (sc (rackA).channels) + " (expect 1, 2: the plugin's stereo bus)");
+
+        e.setSlotSidechain (rackA, 0, 0, 2);
+        feed ({ { 0, 0.1f }, { 1, 0.3f }, { 2, 0.5f } });
+        sidechainSay ("source input 3: out " + level (0) + " (expect 0.600)");
+
+        // Not part of the main input: the rack's own input is still what comes through
+        feed ({ { 0, 0.2f }, { 1, 0.3f }, { 2, 0.0f } });
+        sidechainSay ("source silent, main 0.2: out " + level (0) + " (expect 0.200)");
+
+        e.setSlotSidechain (rackA, 0, 1, 1);
+        feed ({ { 0, 0.1f }, { 1, 0.3f }, { 2, 0.5f } });
+        sidechainSay ("source on another driver: out " + level (0) + " (expect 0.100), resolved " + juce::String ((int) sc (rackA).resolved)
+              + " (expect 0)");
+
+        e.setSlotSidechain (rackA, 0, 0, -1);
+        feed ({ { 0, 0.1f }, { 1, 0.3f }, { 2, 0.5f } });
+        sidechainSay ("cleared: out " + level (0) + " (expect 0.100), channels " + juce::String (sc (rackA).channels) + " (expect 0)");
+
+        // A stereo rack: each side keeps its own input, the one source goes to both sides of the bus
+        e.setSlotSidechain (rackB, 0, 0, 2);
+        feed ({ { 4, 0.1f }, { 5, 0.2f }, { 2, 0.5f } });
+        sidechainSay ("stereo rack: L " + level (4) + " R " + level (5) + " (expect 0.600, 0.700)");
+
+        // The source is saved in the show; a show without it loads as off
+        e.setSlotSidechain (rackA, 0, 0, 1);
+        auto show = e.createShow();
+        e.newShow();
+        juce::String loadError;
+        e.loadShow (*show, loadError);
+        int ra = -1;
+        for (int r = 0; r < e.getNumRacks(); ++r)
+            if (e.getRackConfig (r).name == "Snare Top") ra = r;
+        sidechainSay ("show reloaded: input " + juce::String (sc (ra).input + 1) + " driver " + juce::String (sc (ra).driver)
+              + " channels " + juce::String (sc (ra).channels) + " (expect 2, 0, 2) '" + loadError + "'");
+
+        for (auto* rackXml : show->getChildWithTagNameIterator ("RACK"))
+            for (auto* slotXml : rackXml->getChildWithTagNameIterator ("SLOT"))
+            {
+                slotXml->removeAttribute ("sidechainInput");
+                slotXml->removeAttribute ("sidechainDriver");
+            }
+        e.newShow();
+        e.loadShow (*show, loadError);
+        for (int r = 0; r < e.getNumRacks(); ++r)
+            if (e.getRackConfig (r).name == "Snare Top") ra = r;
+        sidechainSay ("old show without it: input " + juce::String (sc (ra).input) + " channels " + juce::String (sc (ra).channels) + " (expect -1, 0)");
+
+        // Latency: the compressor reports 3 ms, so the reference is delayed by as much
+        // (the compressor itself doesn't delay anything in this test plugin)
+        const int rd = 2; // "Delayed": the probe is its second plugin
+        e.setSlotSidechain (rd, 1, 0, 7);
+        e.previewPrepare (48000.0, 480);
+        in.clear();
+        in.setSample (6, 10, 0.01f);
+        in.setSample (7, 10, 0.01f);
+        e.previewProcess (in, out);
+        int first = -1, last = -1;
+        for (int i = 0; i < 480; ++i)
+            if (std::abs (out.getSample (6, i)) > 0.005f) { if (first < 0) first = i; last = i; }
+        sidechainSay ("latency: rack reports " + juce::String (e.getRackLatencySamples (rd)) + " samples, main at " + juce::String (first)
+              + ", reference at " + juce::String (last) + " (expect 144, 10, 154)");
+    }
+
+    static void sidechainSay (const juce::String& text) { std::cerr << "SIDECHAIN " << text << std::endl; }
 
     static void buildSampleSession (MainComponent& m, const juce::File& dir)
     {

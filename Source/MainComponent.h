@@ -14,7 +14,7 @@
 #include "Shortcuts.h"
 #include "WebRemote.h"
 
-class RoutingMatrix;
+class RoutingScreen;
 class SnapshotsPanel;
 class DevicesPanel;
 
@@ -109,6 +109,7 @@ private:
     void openRecentShow (int index);
     void showShowMenu();
     void afterShowLoaded();
+    void setIsolateAll (bool on);
     void checkUnsavedThen (std::function<void()>);
     void updateWindowTitle();
     void storeWindowLayout();                       // into the show
@@ -250,7 +251,7 @@ private:
     bool dockWasCovered = false;
     void toggleTool (std::unique_ptr<ToolWindow>&, std::function<void()> open);
     ShortcutsEditor* shortcutsEditor = nullptr;
-    RoutingMatrix* routingMatrix = nullptr;
+    RoutingScreen* routingScreen = nullptr;
     SnapshotsPanel* scopeEditor = nullptr;   // the Snapshots screen
     DevicesPanel* devicesPanel = nullptr;
 

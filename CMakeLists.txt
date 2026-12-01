@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(LiveRack VERSION 0.29.0)
+project(LiveRack VERSION 0.31.0)
 if(APPLE)
     enable_language(OBJCXX)
 endif()
@@ -56,6 +56,8 @@ target_sources(LiveRack PRIVATE
     Source/OscRemote.cpp
     Source/MidiControl.cpp
     Source/RoutingMatrix.cpp
+    Source/ConsoleLinksGrid.cpp
+    Source/RoutingScreen.cpp
     Source/SnapshotsPanel.cpp
     Source/ServerCheck.cpp
     Source/DevicesPanel.cpp

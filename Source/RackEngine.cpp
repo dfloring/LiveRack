@@ -150,16 +150,48 @@ struct RackEngine::Rack
     double sampleRate = 48000.0;
     int blockSize = 64;
 
+    // Side chains: each plugin with a side chain input gets extra channels after the rack's own
+    // inputs. scInputs holds, per extra channel, the driver input it is copied from (-1 = silence).
+    // Rebuilt in configure(), while the rack is off the audio list.
+    std::vector<int> scInputs;
+
+    static int sidechainChannels (Node& n)
+    {
+        auto* p = n.getProcessor();
+        return p->getBusCount (true) > 1 && p->getBus (true, 1)->isEnabled() ? p->getBus (true, 1)->getNumberOfChannels() : 0;
+    }
+
+    static bool wantsSidechain (const Node& n) { return (int) n.properties.getWithDefault ("scInput", -1) >= 0; }
+
+    bool usesSidechain() const
+    {
+        for (auto& s : slots)
+            if (wantsSidechain (*s))
+                return true;
+        return false;
+    }
+
     void configure (double sr, int bs, bool prepare)
     {
         sampleRate = sr;
         blockSize = bs;
         const int ch = config.numOutputs();
 
+        scInputs.clear();
+        for (auto& s : slots)
+            if (const int n = sidechainChannels (*s))
+            {
+                // A rack runs on one driver, so only an input of that driver can be used
+                const bool here = (int) s->properties.getWithDefault ("scDriver", 0) == config.driver;
+                scInputs.insert (scInputs.end(), (size_t) n, here ? (int) s->properties.getWithDefault ("scInput", -1) : -1);
+            }
+
+        const int graphIn = config.numInputs() + (int) scInputs.size();
+
         if (inNode != nullptr)  graph.removeNode (inNode->nodeID);
         if (outNode != nullptr) graph.removeNode (outNode->nodeID);
 
-        graph.setPlayConfigDetails (config.numInputs(), config.numOutputs(), sr, bs);
+        graph.setPlayConfigDetails (graphIn, config.numOutputs(), sr, bs);
         inNode  = graph.addNode (std::make_unique<IOProcessor> (IOProcessor::audioInputNode));
         outNode = graph.addNode (std::make_unique<IOProcessor> (IOProcessor::audioOutputNode));
 
@@ -171,12 +203,19 @@ struct RackEngine::Rack
 
         rebuildConnections();
 
-        buffer.setSize (ch, juce::jmax (bs, 512));
+        buffer.setSize (juce::jmax (ch, graphIn), juce::jmax (bs, 512)); // the only allocation; the audio callback never resizes it
         delay.clear();
         delayWrite = 0;
 
         if (prepare)
+        {
+           #if LIVERACK_PREVIEW_HOOKS
+            // Tests: pretend the plugins are slow to prepare, so a lock held meanwhile shows up
+            if (const int ms = juce::SystemStats::getEnvironmentVariable ("LIVERACK_TEST_PREPARE_MS", "0").getIntValue(); ms > 0)
+                juce::Thread::sleep (ms);
+           #endif
             graph.prepareToPlay (sr, bs);
+        }
     }
 
     void addTap (int channels)
@@ -233,6 +272,15 @@ struct RackEngine::Rack
         }
 
         connect (*prev, *outNode);
+
+        // Side chain inputs come straight from the rack's input node
+        int next = config.numInputs();
+        for (auto& s : slots)
+        {
+            const int n = sidechainChannels (*s), first = s->getProcessor()->getMainBusNumInputChannels();
+            for (int j = 0; j < n; ++j)
+                graph.addConnection ({ { inNode->nodeID, next++ }, { s->nodeID, first + j } });
+        }
     }
 
     // Audio thread
@@ -500,7 +548,8 @@ struct RackEngine::Driver : public juce::AudioIODeviceCallback,
                     const int dst = r.config.output[c];
 
                     if (juce::isPositiveAndBelow (dst, numOutputs) && outputs[dst] != nullptr)
-                        juce::FloatVectorOperations::add (outputs[dst], r.buffer.getReadPointer (c), numSamples);
+                        juce::FloatVectorOperations::add (outputs[dst], r.buffer.getReadPointer (c),
+                                                          juce::jmin (numSamples, r.buffer.getNumSamples()));
                 }
             }
         }
@@ -516,24 +565,32 @@ struct RackEngine::Driver : public juce::AudioIODeviceCallback,
     {
         auto& r = *active[(size_t) index];
         const auto startTicks = juce::Time::getHighResolutionTicks();
-        const int numSamples = blockNumSamples;
+        // Never grow the buffer here (that allocates): an oversized block is cut to what it holds,
+        // and the rest stays silent (the outputs were cleared)
+        const int numSamples = juce::jmin (blockNumSamples, r.buffer.getNumSamples());
         const int ch = r.config.numOutputs();
         const int ins = r.config.numInputs();
-        r.buffer.setSize (ch, numSamples, false, false, true);
+        const int sc = (int) r.scInputs.size();
+        juce::AudioBuffer<float> block (r.buffer.getArrayOfWritePointers(), juce::jmax (ch, ins + sc), numSamples); // a view; JUCE only allocates past 32 channels (about 15 stereo side chain plugins in one rack)
 
-        for (int c = ins; c < ch; ++c)
-            r.buffer.clear (c, 0, numSamples);
+        for (int c = ins; c < block.getNumChannels(); ++c)
+            block.clear (c, 0, numSamples);
+
+        // Side chains: a plain copy of one of this driver's inputs
+        for (int k = 0; k < sc; ++k)
+            if (const int src = r.scInputs[(size_t) k]; juce::isPositiveAndBelow (src, blockNumInputs) && blockInputs[src] != nullptr)
+                block.copyFrom (ins + k, 0, blockInputs[src], numSamples);
 
         for (int c = 0; c < ins; ++c)
         {
             const int src = r.config.input[c];
 
             if (juce::isPositiveAndBelow (src, blockNumInputs) && blockInputs[src] != nullptr)
-                r.buffer.copyFrom (c, 0, blockInputs[src], numSamples);
+                block.copyFrom (c, 0, blockInputs[src], numSamples);
             else
-                r.buffer.clear (c, 0, numSamples);
+                block.clear (c, 0, numSamples);
 
-            storePeak (r.peaks[0][c], r.buffer.getMagnitude (c, 0, numSamples));
+            storePeak (r.peaks[0][c], block.getMagnitude (c, 0, numSamples));
         }
 
         if (! r.bypassed.load())
@@ -541,7 +598,7 @@ struct RackEngine::Driver : public juce::AudioIODeviceCallback,
             r.midi.clear();
             r.clock.blockTicks = blockTicks;
             r.clock.last = juce::Time::getHighResolutionTicks();
-            r.graph.processBlock (r.buffer, r.midi);
+            r.graph.processBlock (block, r.midi);
             r.applyDelay (numSamples, r.padSamples.load());
         }
         else
@@ -559,7 +616,7 @@ struct RackEngine::Driver : public juce::AudioIODeviceCallback,
        #endif
 
         for (int c = 0; c < ch; ++c)
-            storePeak (r.peaks[1][c], r.buffer.getMagnitude (c, 0, numSamples));
+            storePeak (r.peaks[1][c], block.getMagnitude (c, 0, numSamples));
 
         if (blockTicks > 0.0)
         {
@@ -637,9 +694,9 @@ struct RackEngine::Driver : public juce::AudioIODeviceCallback,
 };
 
 //==============================================================================
-static void requestLayout (juce::AudioPluginInstance& plugin, int ins, int outs)
+static void requestLayout (juce::AudioPluginInstance& plugin, int ins, int outs, bool sidechain = false)
 {
-    Isolation::requestLayout (plugin, ins, outs);
+    Isolation::requestLayout (plugin, ins, outs, sidechain);
 }
 
 // A plugin inside LiveRack, or (isolated) in a helper process of its own
@@ -868,10 +925,10 @@ void RackEngine::configureRack (Rack& r, bool updateLists)
 {
     auto* d = getDriverFor (r);
 
-    {
-        const juce::SpinLock::ScopedLockType lock (d->rackLock);
-        r.configure (d->sampleRate, d->blockSize, d->running);
-    }
+    // Off the audio list first (a short lock), so preparing the plugins never
+    // holds up the audio thread. Callers put it back with rebuildDriverLists().
+    detachRack (r);
+    r.configure (d->sampleRate, d->blockSize, d->running);
 
     if (updateLists)
         rebuildDriverLists();
@@ -989,6 +1046,11 @@ void RackEngine::previewPrepare (double sr, int bs)
     rebuildDriverLists();
 }
 
+const float* RackEngine::previewRackBuffer (int rack) const
+{
+    return racks[(size_t) rack]->buffer.getReadPointer (0);
+}
+
 void RackEngine::previewProcess (juce::AudioBuffer<float>& in, juce::AudioBuffer<float>& out)
 {
     // Each driver has its own output buffers (as real devices do); sum them here
@@ -1003,6 +1065,16 @@ void RackEngine::previewProcess (juce::AudioBuffer<float>& in, juce::AudioBuffer
         for (int c = 0; c < out.getNumChannels(); ++c)
             out.addFrom (c, 0, temp, c, 0, out.getNumSamples());
     }
+}
+
+// A test's audio thread that runs while drivers are added and removed must not walk `drivers`
+// (the vector changes under it); it holds driver 0, which is never removed
+void RackEngine::previewProcessFirstDriver (Driver& d, juce::AudioBuffer<float>& in, juce::AudioBuffer<float>& out)
+{
+    juce::AudioIODeviceCallbackContext context {};
+    d.audioDeviceIOCallbackWithContext (in.getArrayOfReadPointers(), in.getNumChannels(),
+                                        out.getArrayOfWritePointers(), out.getNumChannels(),
+                                        in.getNumSamples(), context);
 }
 #endif
 
@@ -1258,7 +1330,7 @@ void RackEngine::relayoutRack (Rack& r)
         const bool point = (bool) node->properties["stereoPoint"] || isMonoToStereoVersion (desc.name);
         const int outs = (r.config.isMonoToStereo() && width == 1 && point) ? 2 : width;
 
-        requestLayout (*p, width, outs);
+        requestLayout (*p, width, outs, Rack::wantsSidechain (*node));
         width = juce::jmax (1, p->getMainBusNumOutputChannels());
     }
 
@@ -1305,6 +1377,43 @@ void RackEngine::setStereoPoint (int index, int slot)
     sendChangeMessage();
 }
 
+RackEngine::SlotSidechain RackEngine::getSlotSidechain (int rack, int slot) const
+{
+    SlotSidechain sc;
+    auto* r = getRack (rack);
+
+    if (r == nullptr || ! juce::isPositiveAndBelow (slot, (int) r->slots.size()))
+        return sc;
+
+    auto& node = *r->slots[(size_t) slot];
+    sc.available = node.getProcessor()->getBusCount (true) > 1;
+    sc.driver = (int) node.properties.getWithDefault ("scDriver", 0);
+    sc.input = (int) node.properties.getWithDefault ("scInput", -1);
+    sc.channels = Rack::sidechainChannels (node);
+    sc.resolved = sc.channels > 0 && sc.driver == r->config.driver;
+    return sc;
+}
+
+void RackEngine::setSlotSidechain (int rack, int slot, int driver, int input)
+{
+    auto* r = getRack (rack);
+
+    if (r == nullptr || ! juce::isPositiveAndBelow (slot, (int) r->slots.size()))
+        return;
+
+    auto& props = r->slots[(size_t) slot]->properties;
+    input = juce::jmax (-1, input);
+
+    if ((int) props.getWithDefault ("scInput", -1) == input && (input < 0 || (int) props.getWithDefault ("scDriver", 0) == driver))
+        return;
+
+    props.set ("scDriver", driver);
+    props.set ("scInput", input);
+    relayoutRack (*r); // the plugin's side chain bus is switched on or off with the source
+    showEdited = true;
+    sendChangeMessage();
+}
+
 bool RackEngine::isSlotIsolated (int rack, int slot) const
 {
     return dynamic_cast<IsolatedPlugin*> (getPlugin (rack, slot)) != nullptr;
@@ -1318,10 +1427,45 @@ bool RackEngine::setSlotIsolated (int rack, int slot, bool isolated, juce::Strin
     return replacePlugin (rack, slot, getSlotDescription (rack, slot), error, isolated ? 1 : 0);
 }
 
+bool RackEngine::setIsolateAll (bool on, juce::String& error)
+{
+    isolateAll = on;
+    showEdited = true;
+    error.clear();
+    if (! on)
+        return true;
+
+    juce::StringArray failures;
+    for (int r = 0; r < getNumRacks(); ++r)
+        for (int s = 0; s < getNumSlots (r); ++s)
+        {
+            juce::String err;
+            if (! setSlotIsolated (r, s, true, err))
+                failures.add (getSlotDescription (r, s).name + ": " + err);
+        }
+
+    error = failures.joinIntoString ("; ");
+    return failures.isEmpty();
+}
+
 void RackEngine::crashIsolatedSlot (int rack, int slot)
 {
     if (auto* p = dynamic_cast<IsolatedPlugin*> (getPlugin (rack, slot)))
         p->crashHelper();
+}
+
+// A helper that keeps failing is given up on: show its slot as bypassed, so
+// the rack says what is happening (the audio already passes through)
+static void bypassSlotWhenStopped (RackEngine& engine, juce::AudioPluginInstance& plugin)
+{
+    if (auto* isolated = dynamic_cast<IsolatedPlugin*> (&plugin))
+        isolated->onStopped = [&engine, &plugin]
+        {
+            for (int r = 0; r < engine.getNumRacks(); ++r)
+                for (int s = 0; s < engine.getNumSlots (r); ++s)
+                    if (engine.getPlugin (r, s) == &plugin)
+                        engine.setSlotBypassed (r, s, true);
+        };
 }
 
 bool RackEngine::replacePlugin (int index, int slot, const juce::PluginDescription& desc, juce::String& error, int isolate)
@@ -1334,13 +1478,15 @@ bool RackEngine::replacePlugin (int index, int slot, const juce::PluginDescripti
         return false;
     }
 
-    const bool isolated = isolate < 0 ? isSlotIsolated (index, slot) : isolate > 0;
+    const bool isolated = isolate < 0 ? (isolateAll || isSlotIsolated (index, slot)) : isolate > 0;
     auto instance = createInstance (formatManager, desc, isolated, r->sampleRate, r->blockSize, error);
     if (instance == nullptr)
     {
         if (error.isEmpty()) error = "Couldn't load " + desc.name;
         return false;
     }
+
+    bypassSlotWhenStopped (*this, *instance);
 
     juce::MemoryBlock state;
     old->getStateInformation (state);
@@ -1410,7 +1556,7 @@ int RackEngine::attachSlotId (juce::AudioProcessorGraph::Node& node, int preferr
     return id;
 }
 
-bool RackEngine::addPlugin (int index, const juce::PluginDescription& desc, juce::String& error, int slotId, bool isolated)
+bool RackEngine::addPlugin (int index, const juce::PluginDescription& desc, juce::String& error, int slotId, bool isolated, bool applyIsolateAll)
 {
     auto* r = getRack (index);
 
@@ -1420,7 +1566,7 @@ bool RackEngine::addPlugin (int index, const juce::PluginDescription& desc, juce
         return false;
     }
 
-    auto instance = createInstance (formatManager, desc, isolated, r->sampleRate, r->blockSize, error);
+    auto instance = createInstance (formatManager, desc, isolated || (applyIsolateAll && isolateAll), r->sampleRate, r->blockSize, error);
 
     if (instance == nullptr)
     {
@@ -1436,6 +1582,7 @@ bool RackEngine::addPlugin (int index, const juce::PluginDescription& desc, juce
 
     const bool split = r->config.isMonoToStereo() && width == 1 && isMonoToStereoVersion (desc.name);
     requestLayout (*instance, width, split ? 2 : width);
+    bypassSlotWhenStopped (*this, *instance);
 
     auto node = r->graph.addNode (std::move (instance));
 
@@ -1467,11 +1614,12 @@ void RackEngine::removePlugin (int index, int slot)
 
     unpinHot (getSlotId (index, slot));
 
+    const bool hadSidechain = r->usesSidechain(); // the rack's input width changes with it
     auto id = r->slots[(size_t) slot]->nodeID;
     r->slots.erase (r->slots.begin() + slot);
     r->graph.removeNode (id);
 
-    if (r->config.isMonoToStereo())
+    if (r->config.isMonoToStereo() || hadSidechain)
     {
         relayoutRack (*r);
     }
@@ -1496,8 +1644,8 @@ void RackEngine::moveSlot (int index, int from, int to)
         return;
 
     std::swap (r->slots[(size_t) from], r->slots[(size_t) to]);
-    if (r->config.isMonoToStereo()) relayoutRack (*r);
-    else                            r->rebuildConnections();
+    if (r->config.isMonoToStereo() || r->usesSidechain()) relayoutRack (*r);
+    else                                                  r->rebuildConnections();
     sendChangeMessage();
 }
 
@@ -1515,8 +1663,8 @@ void RackEngine::moveSlotTo (int index, int from, int toIndex)
     auto node = r->slots[(size_t) from];
     r->slots.erase (r->slots.begin() + from);
     r->slots.insert (r->slots.begin() + toIndex, node);
-    if (r->config.isMonoToStereo()) relayoutRack (*r);
-    else                            r->rebuildConnections();
+    if (r->config.isMonoToStereo() || r->usesSidechain()) relayoutRack (*r);
+    else                                                  r->rebuildConnections();
     sendChangeMessage();
 }
 
@@ -1756,6 +1904,8 @@ std::unique_ptr<juce::XmlElement> RackEngine::createSnapshot() const
     auto xml = std::make_unique<juce::XmlElement> ("LIVERACK");
     xml->setAttribute ("version", 3);
     xml->setAttribute ("bpm", bpm.load());
+    if (isolateAll)
+        xml->setAttribute ("isolateAll", true);
 
     writeScope (*xml->createNewChildElement ("SCOPE"), scope);
 
@@ -1774,6 +1924,7 @@ std::unique_ptr<juce::XmlElement> RackEngine::createSnapshot() const
         writeChannel (*rackXml, "output", c.output[0]);
         writeChannel (*rackXml, "outputR", c.output[1]);
         rackXml->setAttribute ("consoleChannel", c.consoleChannel);
+        rackXml->setAttribute ("consoleChannel2", c.consoleChannel2);
         rackXml->setAttribute ("console", c.console);
         rackXml->setAttribute ("recallSafe", c.recallSafe);
         rackXml->setAttribute ("colour", c.colourIndex);
@@ -1795,6 +1946,11 @@ std::unique_ptr<juce::XmlElement> RackEngine::createSnapshot() const
                 slotXml->setAttribute ("stereoPoint", true);
             if (isSlotIsolated (rackIndex, i))
                 slotXml->setAttribute ("isolated", true);
+            if (Rack::wantsSidechain (*s))
+            {
+                slotXml->setAttribute ("sidechainDriver", (int) s->properties.getWithDefault ("scDriver", 0));
+                slotXml->setAttribute ("sidechainInput", (int) s->properties["scInput"]);
+            }
             slotXml->addChildElement (getSlotDescription (rackIndex, i).createXml().release());
 
             juce::MemoryBlock state;
@@ -1875,6 +2031,7 @@ static RackConfig configFromXml (const juce::XmlElement& rackXml)
     config.output[0]   = readChannel (rackXml, "output", 0);
     config.output[1]   = readChannel (rackXml, "outputR", config.output[0] + 1);
     config.consoleChannel = juce::jmax (0, rackXml.getIntAttribute ("consoleChannel", 0));
+    config.consoleChannel2 = juce::jmax (0, rackXml.getIntAttribute ("consoleChannel2", 0));
     config.console     = juce::jmax (0, rackXml.getIntAttribute ("console", 0));
     config.recallSafe  = rackXml.getBoolAttribute ("recallSafe", false);
     config.colourIndex = rackXml.getIntAttribute ("colour", -1);
@@ -1889,6 +2046,8 @@ bool RackEngine::loadRig (const juce::XmlElement& xml, juce::String& error)
         error = "This isn't a LiveRack show file.";
         return false;
     }
+
+    isolateAll = xml.getBoolAttribute ("isolateAll", false); // before plugins load, so they honour it
 
     if (snapshotMatchesCurrentLayout (xml))
     {
@@ -1914,7 +2073,7 @@ bool RackEngine::loadRig (const juce::XmlElement& xml, juce::String& error)
             }
 
             juce::String err;
-            if (! addPlugin (rackIndex, desc, err, slotXml->getIntAttribute ("id", 0), slotXml->getBoolAttribute ("isolated", false)))
+            if (! addPlugin (rackIndex, desc, err, slotXml->getIntAttribute ("id", 0), slotXml->getBoolAttribute ("isolated", false), false))
             {
                 failures.add (desc.name + ": " + err);
                 continue;
@@ -1934,6 +2093,9 @@ bool RackEngine::loadRig (const juce::XmlElement& xml, juce::String& error)
 
             if (slotXml->getBoolAttribute ("stereoPoint", false))
                 setStereoPoint (rackIndex, slot);
+
+            if (slotXml->hasAttribute ("sidechainInput"))
+                setSlotSidechain (rackIndex, slot, slotXml->getIntAttribute ("sidechainDriver", 0), slotXml->getIntAttribute ("sidechainInput", -1));
         }
     };
 
@@ -2720,6 +2882,7 @@ void RackEngine::newShow()
     showExtras.clear();
     scope = {};
     bpm = 120.0;
+    isolateAll = false;
     showFile = juce::File();
     showEdited = false;
     sendChangeMessage();

@@ -119,7 +119,17 @@ struct ClientPreview
                 v.setView (View::View::devices);
                 std::cerr << "CLIENT devices with MIDI: cards " << (v.devicesPanel != nullptr) << std::endl;
             });
-            at (12000, c, [] (ClientComponent&, View& v) { v.setView (View::View::channels); });
+            at (12000, c, [] (ClientComponent&, View& v)
+            {
+                v.setView (View::View::channels);
+                std::cerr << "CLIENT isolate all before: " << (bool) v.state()["isolateAll"] << " (expect 0)" << std::endl;
+                v.send (makeCmd ("isolateAll", { { "on", true } })); // what the show menu item sends
+            });
+            at (13500, c, [] (ClientComponent&, View& v)
+            {
+                std::cerr << "CLIENT isolate all after: " << (bool) v.state()["isolateAll"] << " (expect 1)" << std::endl;
+                v.send (makeCmd ("isolateAll", { { "on", false } }));
+            });
             return;
         }
 
@@ -255,8 +265,69 @@ struct ClientPreview
             std::cerr << "CLIENT devices " << (v.devicesPanel != nullptr) << std::endl;
         });
 
-        at (13500, c, [] (ClientComponent&, View& v) { v.setView (View::View::routing); std::cerr << "CLIENT routing " << (v.routingMatrix != nullptr) << std::endl; });
+        // The plugin list arriving while the picker is open (a scan finishing on the server)
+        // must not rebuild the list under the picker; and a plugin the server doesn't know is refused
+        static int slotsBeforeUnknown = -1;
+        at (12500, c, [] (ClientComponent&, View& v)
+        {
+            const auto before = v.library.getFamilies().size();
+            v.showAddPluginMenu (0);
+            v.applyLibrary ({});
+            std::cerr << "CLIENT list while picker open: picker " << (v.pickerOverlay != nullptr) << " families " << v.library.getFamilies().size()
+                      << " (expect " << before << ")" << std::endl;
+            v.pickerOverlay.reset();
+            v.applyLibrary ({});
+            std::cerr << "CLIENT list after picker closed: families " << v.library.getFamilies().size() << " (expect 0)" << std::endl;
+            v.loadLibrary();   // back to the server's list
+            slotsBeforeUnknown = v.live.getNumSlots (0);
+            v.send (makeCmd ("addPlugin", { { "rack", 0 }, { "key", "no such plugin" } }));
+            v.send (makeCmd ("addPlugin", { { "rack", 0 }, { "id", "id:no such plugin" } }));
+        });
+        at (13000, c, [] (ClientComponent&, View& v)
+        {
+            std::cerr << "CLIENT unknown plugin: slots " << v.live.getNumSlots (0) << " (expect " << slotsBeforeUnknown << ") families "
+                      << v.library.getFamilies().size() << " (expect 5)" << std::endl;
+        });
+
+
+        at (13500, c, [] (ClientComponent&, View& v) { v.setView (View::View::routing); std::cerr << "CLIENT routing " << (v.routingScreen != nullptr) << std::endl; });
+        // Console links tab over the connection: a click links rack 1 to channel 9 on the server
+        at (13800, c, [] (ClientComponent&, View& v)
+        {
+            if (v.routingScreen == nullptr) return;
+            v.routingScreen->showTab (1);
+            v.routingScreen->getConsoleLinks().toggleLink (1, 9);
+        });
+        at (14300, c, [] (ClientComponent&, View& v)
+        {
+            std::cerr << "CLIENT console links: rack 1 linked to " << v.live.getRackConfig (1).consoleChannel << " (expect 9)" << std::endl;
+        });
         at (14500, c, [] (ClientComponent&, View& v) { v.setView (View::View::snapshots); std::cerr << "CLIENT snapshots " << (v.snapshotsPanel != nullptr) << std::endl; });
+        // MIDI Learn on the Snapshots screen: a note on this computer recalls snapshot 7 on the server
+        at (15000, c, [] (ClientComponent&, View& v)
+        {
+            if (v.snapshotsPanel == nullptr || v.midi == nullptr) { std::cerr << "CLIENT snapshot learn: no panel" << std::endl; return; }
+            v.snapshotsPanel->select (7);
+            juce::TextButton* learn = nullptr;
+            for (auto* ch : v.snapshotsPanel->getChildren())
+                if (auto* b = dynamic_cast<juce::TextButton*> (ch))
+                    if (b->getButtonText().startsWith ("MIDI Learn"))
+                        learn = b;
+            if (learn != nullptr) learn->triggerClick();
+            std::cerr << "CLIENT snapshot learn: button " << (learn != nullptr) << std::endl;
+        });
+        at (15150, c, [] (ClientComponent&, View& v)
+        {
+            if (v.midi == nullptr) return;
+            std::cerr << "CLIENT snapshot learning " << v.midi->isLearning() << std::endl;
+            v.midi->handle ({ "Test pad", juce::MidiMessage::noteOn (1, 62, (juce::uint8) 100) });
+            std::cerr << "CLIENT snapshot learned: " << v.midi->getMappings().size() << " mapping(s), snapshot 7 trigger '" << v.midi->describeTriggerFor (7) << "'" << std::endl;
+            v.midi->handle ({ "Test pad", juce::MidiMessage::noteOn (1, 62, (juce::uint8) 100) });
+        });
+        at (15300, c, [] (ClientComponent&, View& v)
+        {
+            std::cerr << "CLIENT snapshot note recalled: scene " << v.currentScene() << " (expect 7)" << std::endl;
+        });
         at (15500, c, [] (ClientComponent&, View& v) { v.setView (View::View::plugins); std::cerr << "CLIENT plugins " << (v.tool != nullptr) << std::endl; });
         at (16500, c, [] (ClientComponent&, View& v)
         {

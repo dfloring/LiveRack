@@ -1,8 +1,8 @@
-<p align="center"><img src="docs/banner.png" alt="LiveRack: live audio plugin host for Mac" width="100%"></p>
+<p align="center"><img src="docs/banner.png" alt="LiveRack: live audio plugin host for Mac and Windows" width="100%"></p>
 
-**LiveRack** hosts racks of VST3 and Audio Unit plugins for live mixing, in the spirit of Waves SuperRack and Fourier transform.engine. It runs on a Mac with Apple silicon, talks to your console over Dante or the Waves SoundGrid Driver, follows scene recalls and channel selection from Yamaha CL/QL/DM7 (by CUE) and Behringer X32 consoles, and can be driven from a Stream Deck through Bitfocus Companion.
+**LiveRack** hosts racks of VST3 and Audio Unit plugins for live mixing, in the spirit of Waves SuperRack and Fourier transform.engine. It runs on a Mac (Apple silicon) or a Windows PC, talks to your console over Dante or the Waves SoundGrid Driver (ASIO on Windows), follows scene recalls and channel selection from Yamaha CL/QL/DM7 (by CUE) and Behringer X32 consoles, and can be driven from a Stream Deck through Bitfocus Companion.
 
-<p align="center"><img src="docs/screenshot-main.png" alt="LiveRack main window" width="100%"></p>
+<p align="center"><img src="docs/screenshot-main.png" alt="LiveRack main window: Channels, every rack's strip" width="100%"></p>
 
 ### Highlights
 - **Racks:** mono, stereo or mono-to-stereo racks, each with its own plugin chain, meters, gain reduction and bypass
@@ -28,7 +28,7 @@ Get the latest build from [Releases](../../releases): the Mac app (Apple silicon
 - **Mac:** unzip, then right-click `LiveRack.app` > **Open** the first time (it isn't notarised).
 - **Windows:** unzip and run `LiveRack.exe`. If Windows warns about an unknown publisher: **More info > Run anyway**. Pick your ASIO driver (Dante Virtual Soundcard, SoundGrid) in Devices > driver Settings.
 
-# User guide (v0.29)
+# User guide (v0.31)
 
 Any number of independent racks of VST3/AU plugins on one or more audio drivers at once (Dante Virtual Soundcard, a Dante interface, the Waves SoundGrid Driver). Everything lives in one **show file** (`.liverack`) with its snapshots inside it, and the open show comes back automatically on launch.
 
@@ -79,7 +79,7 @@ For a computer that only runs LiveRack, wherever it lives. In **Devices**, click
 - **Restart LiveRack if it quits unexpectedly.** A small hidden watcher runs alongside (on its own, so ending LiveRack in Task Manager doesn't take the watcher with it) and starts LiveRack again after a crash, with the show it had. Quitting normally doesn't restart it. After three restarts in five minutes it stops trying.
 - **Run racks on all CPU cores** (on by default): see Audio drivers above.
 - **Start these apps too:** apps LiveRack starts when it starts, if they aren't running already. Add QRec (or SoundGrid Studio) here when the SoundGrid driver needs it running.
-- **Server check** (a card under Controllers): checks what makes an unattended computer drop out, sleep, restart or lock mid-service, and offers a fix where LiveRack can make one. Windows: the power plan (High performance), sleep, the screen saver lock, Windows Update paused or not, automatic login, Windows Firewall (whether it lets the iPad remote and LiveRack Client in; **Allow LiveRack** adds the rule, with an administrator's OK. Windows remembers this per program location, so a new version in a new folder needs it again), and Avast/AVG (add an exception for LiveRack and your plugins). Mac: sleep and automatic login. Both: start at login, restart after a crash, all CPU cores, each audio driver (missing, recent dropouts, longest block over 80%), and the remote's network. Rechecked every minute.
+- **Server check** (a card under Controllers): checks what makes an unattended computer drop out, sleep, restart or lock mid-service, and offers a fix where LiveRack can make one. Windows: the power plan (High performance), sleep, the screen saver lock, Windows Update paused or not, automatic login, Windows Firewall (whether it lets the iPad remote and LiveRack Client in; **Allow LiveRack** adds the rule, with an administrator's OK. Windows remembers this per program location, so a new version in a new folder needs it again), and Avast/AVG (add an exception for LiveRack and your plugins). Mac: sleep and automatic login. Both: start at login, restart after a crash, all CPU cores, each audio driver (missing, recent dropouts, longest block over 80%), and the remote's network. Rechecked every minute. At the top of the window, a "Before the service" block ticks the checklist items LiveRack can know (audio drivers, console link, remotes, Server check); the full list to run at the rig is in [docs/PRE-SERVICE.md](docs/PRE-SERVICE.md). It is shown on this computer and in LiveRack Client; the iPad page does not have it yet.
 - An audio driver that was set to a particular device now **waits for that device** instead of moving to the built-in audio. The status bar shows "waiting for ..." and the driver connects by itself when the device appears, e.g. when Dante Virtual Soundcard starts after LiveRack does.
 
 Control it from the iPad / web remote, OSC or Companion as usual.
@@ -90,10 +90,10 @@ The web remote's server also speaks a fuller protocol for apps that control Live
 
 - On connect the server sends `{"t":"hello", "protocol":1, "version":..., "server":<computer name>}`, then `{"t":"state", "data":...}` whenever anything changes (the same JSON as `/state`; ask for `live=1` to get drivers with their status, consoles, snapshots, Hot Plugins, latency, isolation and server settings), and `{"t":"meters", "data":...}` about 20 times a second (rack in / out levels, gain reduction per plugin with `est` marking estimates, each plugin's and rack's processing time, each driver's DSP and longest block). The state also gives the current page's racks in order (`order`), each rack's `colourIndex`, each plugin's library `key`, and each latency group's delay (`groupLatencyMs`).
 - The client sends `{"t":"query", "q":"live=1&view=2:0"}` to choose what the state includes (`view` adds every parameter of one plugin), `{"t":"cmd", ...}` for any command, `{"t":"get", "what":"library"|"shows"|"devices"|"snapshot", "number":n, "id":n}` (answered with a `reply`; `snapshot` gives its differences from now and what it recalls), and `{"t":"ping"}` every few seconds.
-- Commands, besides everything the web remote already does: `rackStep` (dir), `sceneStore` (number, name, and optionally `slots` [[rack, slot]…] / `racks` [rack…] to store over only those), `sceneRename` / `sceneDelete` / `sceneDuplicate` (to) / `sceneRenumber` (to), `sceneScope` (number; rack, slot, in; and the four switches), `midiSnapshots` (follow, input, channel, first, send, output, outChannel), `hot` (rack, slot, on), `latencyGroup`, `isolate` (rack, slot, on), `server` (multiCore, startAtLogin, restartAfterCrash), `slotDrop` (rack, slot, toRack, to, copy: a plugin dragged within a rack or to another one), `addPlugin` with `id` (an exact plugin) as well as `key` (a library family), `rackConfig` with `colour` (0–7, -1 = automatic), and the audio drivers: `driverSet` (driver, type, device, rate, buffer), `driverAdd`, `driverRemove`. `get devices` lists each driver's device types, devices, sample rates and buffer sizes.
+- Commands, besides everything the web remote already does: `rackStep` (dir), `sceneStore` (number, name, and optionally `slots` [[rack, slot]…] / `racks` [rack…] to store over only those), `sceneRename` / `sceneDelete` / `sceneDuplicate` (to) / `sceneRenumber` (to), `sceneScope` (number; rack, slot, in; and the four switches), `midiSnapshots` (follow, input, channel, first, send, output, outChannel), `hot` (rack, slot, on), `latencyGroup`, `isolate` (rack, slot, on), `isolateAll` (on; the state has `isolateAll`), `server` (multiCore, startAtLogin, restartAfterCrash), `slotDrop` (rack, slot, toRack, to, copy: a plugin dragged within a rack or to another one), `addPlugin` with `id` (an exact plugin) as well as `key` (a library family), `rackConfig` with `colour` (0–7, -1 = automatic), and the audio drivers: `driverSet` (driver, type, device, rate, buffer), `driverAdd`, `driverRemove`. `get devices` lists each driver's device types, devices, sample rates and buffer sizes.
 - **Finding servers:** while the web remote is on, LiveRack announces itself every 2 s with a UDP broadcast on port 47810 (`{"liverack":1, "name", "port", "version"}`), so clients can list the LiveRack computers on the network by name.
 
-The iPad / web remote page now uses this connection too, so changes show up straight away; it falls back to polling where WebSockets aren't available. LiveRack's own rack strips, plugin panel, Snapshots screen, Routing matrix, Devices screen (drivers, consoles, remotes, Server mode and Server check), page tabs and Hot Plugins read the show the same way (in Native, straight from this computer's engine; in LiveRack Client, over this connection). The state also gives each rack's and plugin's `id`; `sceneScope` takes number -1 for the scope new snapshots start with. Each driver in the state has its `label`, `numIns` / `numOuts` (channels enabled) and `blocks` (the console card slot for each block of 8 channels); `rackConfig` takes -1 in `in` / `out` for unpatched. Live clients also get `consoleLinks` (each console's settings and status), `osc`, `web`, `serverSetup` (start apps) and `serverCheck`; meters carry `consoleAges`, `oscAge` and `webAge`. Commands: `consoleSet`, `consoleAdd`, `consoleRemove`, `consoleLearn`, `oscSet`, `webSet`, `serverFix`, `serverRecheck`, and `server` takes `startApps`. Query `consoleLog=N` adds a console's message log; `get devices` also returns the server's `networks`. Live state also has `pageRacks` (each page's name and rack ids), `hotIds` and `scan` (a plugin scan's progress); commands `pagesSet`, `hotSet`, `scanStart` (`all` to rescan everything), `scanCancel`, `pluginForget`, `failedClear`; `get plugins` returns the scanned plugins and the files that failed to scan. For LiveRack Client: `get descriptions` returns every scanned plugin's full description (XML), commands `bpm` (value) and `stereoPoint` (rack, slot), each rack's `consoleIndex` (which console, also accepted by `rackConfig`), and each User Key's `action` ([type, rack, slot id, number]) and `category`. A `get` with an `id` of 100 or more is answered with that id, so a client can match replies to requests. Since 0.29: `keySet` (index, action [type, rack, slot id, number]) assigns a User Key; `param` takes `toggle` instead of `value` (a MIDI note); `get params` with `view` "rack:slot" returns that plugin's parameters; a client can add `client=<name>` to its query to show by name on the server.
+The iPad / web remote page now uses this connection too, so changes show up straight away; it falls back to polling where WebSockets aren't available. LiveRack's own rack strips, plugin panel, Snapshots screen, Routing matrix, Devices screen (drivers, consoles, remotes, Server mode and Server check), page tabs and Hot Plugins read the show the same way (in Native, straight from this computer's engine; in LiveRack Client, over this connection). The state also gives each rack's and plugin's `id`; `sceneScope` takes number -1 for the scope new snapshots start with. Each driver in the state has its `label`, `numIns` / `numOuts` (channels enabled) and `blocks` (the console card slot for each block of 8 channels); `rackConfig` takes -1 in `in` / `out` for unpatched. Live clients also get `consoleLinks` (each console's settings and status), `osc`, `web`, `serverSetup` (start apps) and `serverCheck`; meters carry `consoleAges`, `oscAge` and `webAge`. Commands: `consoleSet`, `consoleAdd`, `consoleRemove`, `consoleLearn`, `oscSet`, `webSet`, `serverFix`, `serverRecheck`, and `server` takes `startApps`. Query `consoleLog=N` adds a console's message log; `get devices` also returns the server's `networks`. Live state also has `pageRacks` (each page's name and rack ids), `hotIds` and `scan` (a plugin scan's progress); commands `pagesSet`, `hotSet`, `scanStart` (`all` to rescan everything), `scanCancel`, `pluginForget`, `failedClear`; `get plugins` returns the scanned plugins and the files that failed to scan. For LiveRack Client: `get descriptions` returns every scanned plugin's full description (XML), commands `bpm` (value) and `stereoPoint` (rack, slot), each rack's `consoleIndex` (which console, also accepted by `rackConfig`) and, since 0.31, `console2` (a stereo rack's second console channel, also accepted by `rackConfig`), and each User Key's `action` ([type, rack, slot id, number]) and `category`. A `get` with an `id` of 100 or more is answered with that id, so a client can match replies to requests. Since 0.29: `keySet` (index, action [type, rack, slot id, number]) assigns a User Key; `param` takes `toggle` instead of `value` (a MIDI note); `get params` with `view` "rack:slot" returns that plugin's parameters; a client can add `client=<name>` to its query to show by name on the server.
 
 ## LiveRack Client (the screens on another computer)
 
@@ -118,7 +118,11 @@ Testing on one computer: start a second copy with `LiveRack --client` (Windows: 
 
 ## Routing
 
-A console-style crosspoint matrix. Rack inputs (or outputs) run down the side, driver channels across the top, 32 per page. Click a crosspoint to patch, click a lit one to unpatch. Stereo racks patch L and R separately; mono-to-stereo racks have one input and L/R outputs.
+The Routing screen has two tabs. **Patch** is a console-style crosspoint matrix. Rack inputs (or outputs) run down the side, driver channels across the top, 32 per page. Click a crosspoint to patch, click a lit one to unpatch. Stereo racks patch L and R separately; mono-to-stereo racks have one input and L/R outputs.
+
+**Console links** is a grid of the console's channels (inputs, mixes and matrixes) down the side and your racks across the top. Click a cell to link a rack to a console channel, so selecting that channel on the console selects the rack. A stereo rack takes two channels: click one for L, then one for R. For now each console channel links to one rack.
+
+<p align="center"><img src="docs/screenshot-routing.png" alt="The routing matrix" width="100%"></p>
 
 **Auto-patch:** patching an input also patches the rack's output to the same number, if that output isn't patched yet and no other rack uses it (otherwise Routing says so and leaves it). Mono-to-stereo racks take the next output too for R. A red ring means two racks share an output (they add together). Switch between **Rack inputs / Rack outputs**, drivers, and channel pages with the tabs. Channel numbers count the channels *enabled* in that driver's Settings.
 
@@ -155,6 +159,7 @@ Give racks a group letter (A–H) with the badge on the strip. Every rack in a g
 ### Snapshots from MIDI and OSC
 
 - **Program changes** (Snapshots screen, bottom left): turn on **Program changes recall snapshots**, pick the MIDI device (or any) and channel (or any), and which snapshot program 1 recalls (1 by default; 0 for a device that counts from 0, or any offset). A program change learned for something else still does that instead.
+- **MIDI Learn a note onto a snapshot:** pick a snapshot in the list, press **MIDI Learn**, and hit a note on your controller. That note recalls that snapshot, no User Key needed. In LiveRack Client the note is learned on that computer.
 - **Send a program change on recall:** pick a MIDI output and channel, and every recall sends the matching program change (lighting, playback or another rack can follow). One that came in by MIDI isn't sent straight back.
 - **OSC:** `/liverack/scene/recall` takes a number or a **name** (`/liverack/scene/recall "Worship Set"`, any case), so a Companion button keeps working after renumbering. Feedback adds `/liverack/scene/name` (the current one's), `/liverack/scenes` (how many) and `/liverack/scene/<n>/name` for each.
 - **Recall Safe** racks are never touched by recalls.
@@ -163,6 +168,8 @@ Give racks a group letter (A–H) with the badge on the strip. Every rack in a g
 ## Rack window
 
 The plugin panel (in **Rack**, or the rack window) shows the selected rack: its colour, name, console channel, latency, in/out meters, **Rack Bypass**, and a tab for each plugin. A resizable plugin window is sized to fit the panel. One that can't resize and doesn't fit isn't squeezed in: use **Pop Out**, or make the window bigger and it comes back. **Rack** (View group in the top bar, or double-click a plugin in a strip) gives the panel the whole main window, below the Hot Plugins; **Channels** or Esc goes back. The **‹ ›** arrows next to the rack's name step to the previous / next rack on the page shown (also available as User Key, MIDI and keyboard-shortcut actions, and over OSC). **Pop Out** opens a plugin in its own window. The rack window button (View group) moves it into its own window, e.g. on a second screen. Whether it's open and where are saved in the show.
+
+<p align="center"><img src="docs/screenshot-rack.png" alt="Rack: the plugin panel for one rack" width="100%"></p>
 
 ## Console Link (follow the console, like Waves ProLink)
 
@@ -228,7 +235,7 @@ The `companion-module-liverack-host` folder holds a module for Bitfocus Companio
 
 ## OSC remote (for Companion)
 
-On by default on UDP port **9010** (change it in Devices). Whoever sends a message gets feedback sent back to the address and port it came from; send `/liverack/ping` (or anything) at least once a minute to keep it coming. Numbers are 1-based.
+On by default on UDP port **9010** (change it in Devices). Whoever sends a message gets feedback sent back to the address and port it came from; send `/liverack/ping` (or anything) at least once a minute to keep it coming; it answers `/liverack/pong 1`. Numbers are 1-based.
 
 Commands:
 - `/liverack/rack/<n>/bypass [0|1]` (no argument = toggle), `/liverack/rack/<n>/select`
@@ -251,13 +258,15 @@ Feedback: `/liverack/racks`, `/selected`, `/scene`, `/bpm`, `/page` (0 = All), `
 
 ### Running a plugin in its own process (experimental)
 
-Right-click a plugin > **Run in its own process**. The plugin then runs in a hidden helper copy of LiveRack, so if it crashes or stops responding only that plugin is affected: audio passes through it unprocessed for a moment while a fresh helper starts in the background and its last settings are put back. LiveRack stays usable meanwhile. The status bar says when that happened. After three crashes in a minute the plugin is left stopped (audio still passes through).
+Right-click a plugin > **Run in its own process**. The plugin then runs in a hidden helper copy of LiveRack, so if it crashes or stops responding only that plugin is affected: audio passes through it unprocessed for a moment while a fresh helper starts in the background and its last settings are put back. LiveRack stays usable meanwhile. The status bar says when that happened. After three crashes in a minute the plugin is left stopped and its slot is switched to bypass, so the rack shows it (audio still passes through).
 
 - It is per plugin, off by default, and saved in the show. Tick it again to bring the plugin back inside LiveRack; settings carry over both ways.
 - Audio goes to the helper and back within the same block, so no latency is added. The panel shows how long the hand-off takes.
 - The plugin's own window works on the web remote like any other: the helper captures it and plays taps back into it. If the plugin restarts while a device is showing it, the device says so; tap **Try again**.
-- Limits for now: the plugin's window is a separate window owned by the helper (not inside the panel), MIDI isn't passed to the plugin, and gain reduction from the PreSonus VST3 extension isn't read (a parameter or the estimate still work).
+- MIDI reaches the plugin in its helper. On Mac the panel shows a live picture of the plugin's window you can use; on Windows the panel keeps a **Show Plugin Window** button and the window is a separate one owned by the helper.
+- Limits for now: gain reduction from the PreSonus VST3 extension isn't read (a parameter or the estimate still work).
 - To try it: hold **Option** while right-clicking an isolated plugin for **Crash this plugin (test)**.
+- To do it for the whole show in one step: the show menu > **Run all plugins in their own process (experimental)**. Every plugin moves into its own helper, plugins you add later do too, and the choice is saved in the show. Untick it and new plugins go inside LiveRack again (plugins already isolated stay as they are). It is off for every show until you turn it on; the default hasn't changed.
 
 ## Testing with the CL5
 
@@ -285,7 +294,7 @@ Settings live in `~/Library/Application Support/LiveRack`: `audio-drivers.xml`, 
 
 ## Next steps
 
-- Plugin isolation, next stages: the plugin's window inside the panel, MIDI, and making it the default once it has proved itself
+- Plugin isolation, next stages: the plugin's window inside the panel on Windows, and making it the default once it has proved itself
 - Headless polish for a LiveRack server with no screen
 
 ## Licence

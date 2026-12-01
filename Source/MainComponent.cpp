@@ -6,7 +6,7 @@
 #include "AppSettings.h"
 #include "PluginPicker.h"
 #include "ParameterInspector.h"
-#include "RoutingMatrix.h"
+#include "RoutingScreen.h"
 #include "SnapshotsPanel.h"
 #include "DevicesPanel.h"
 #include "GainReduction.h"
@@ -425,6 +425,14 @@ MainComponent::MainComponent()
             safe->consoleNote = text;
             safe->repaint();
         };
+        IsolatedPlugin::isAppShortcut = [safe] (const juce::KeyPress& key)
+        {
+            if (safe == nullptr) return false;
+            if (safe->keysBar.keyForShortcut (key) >= 0) return true;
+            for (auto& sc : safe->extraShortcuts)
+                if (sc.key == key) return true;
+            return false;
+        };
     }
 
     bpmDisplay = std::make_unique<BpmDisplay> (engine);
@@ -554,14 +562,14 @@ MainComponent::MainComponent()
             for (int r = 0; r < engine.getNumRacks(); ++r)
             {
                 const auto c = engine.getRackConfig (r);
-                if (c.consoleChannel == channel && (consoles.size() < 2 || c.console == console))
+                if ((c.consoleChannel == channel || (c.stereo && c.consoleChannel2 == channel)) && (consoles.size() < 2 || c.console == console))
                     return c.name;
             }
             return {};
         };
         live.setServices (std::move (sv));
     }
-    midi->onChanged = [this] { statusBar->repaint(); };
+    midi->onChanged = [this] { statusBar->repaint(); if (scopeEditor != nullptr) scopeEditor->refresh(); };
     keysBar.onMidiLearn = [this] (int key) { midi->learnAction (keysBar.getKey (key)); };
     keysBar.onSetShortcut = [this] (int key)
     {
@@ -645,6 +653,7 @@ MainComponent::~MainComponent()
     PreviewHooks::testSignal.reset();   // the test build's stand-in audio feeds this engine
    #endif
     IsolatedPlugin::onEvent = nullptr;
+    IsolatedPlugin::isAppShortcut = nullptr;
     stopTimer();
     removeKeyListener (this);
     engine.getKnownPlugins().removeChangeListener (this);
@@ -1208,8 +1217,8 @@ void MainComponent::select (int rack, int slot)
     refreshAll();
     strips.scrollToRack (selectedRack);
 
-    if (routingMatrix != nullptr)
-        routingMatrix->setSelectedRack (rack);
+    if (routingScreen != nullptr)
+        routingScreen->setSelectedRack (rack);
 }
 
 // Next / previous rack, in the order of the page shown (All: every rack)
@@ -1252,7 +1261,7 @@ void MainComponent::refreshAll()
     if (shortcutsEditor != nullptr) shortcutsEditor->refresh();
     keysBar.repaint();
 
-    if (routingMatrix != nullptr) routingMatrix->refresh();
+    if (routingScreen != nullptr) routingScreen->refresh();
     if (scopeEditor != nullptr)   scopeEditor->refresh();
 
     // While the plugin picker or a setup screen covers the panel, the docked
@@ -2054,8 +2063,8 @@ void MainComponent::showRouting (int rack)
     if (routingWindow == nullptr)
     {
         juce::Component::SafePointer<MainComponent> safe (this);
-        routingMatrix = new RoutingMatrix (live);
-        routingMatrix->onSelectRack = [safe] (int r)
+        routingScreen = new RoutingScreen (live);
+        routingScreen->onSelectRack = [safe] (int r)
         {
             if (safe != nullptr && r != safe->selectedRack)
             {
@@ -2065,12 +2074,12 @@ void MainComponent::showRouting (int rack)
             }
         };
 
-        routingWindow = std::make_unique<ToolWindow> (*this, "Routing", routingMatrix, "routingWindow", [safe]
+        routingWindow = std::make_unique<ToolWindow> (*this, "Routing", routingScreen, "routingWindow", [safe]
         {
             juce::MessageManager::callAsync ([safe]
             {
                 if (safe == nullptr) return;
-                safe->routingMatrix = nullptr;
+                safe->routingScreen = nullptr;
                 safe->routingWindow.reset();
             });
         });
@@ -2078,7 +2087,7 @@ void MainComponent::showRouting (int rack)
 
     routingWindow->toFront (true);
     if (rack >= 0)
-        routingMatrix->setSelectedRack (rack);
+        routingScreen->setSelectedRack (rack);
 }
 
 void MainComponent::showScope()
@@ -2118,7 +2127,16 @@ void MainComponent::showScope()
             if (safe != nullptr && juce::isPositiveAndBelow (safe->activeConsole, (int) safe->consoles.size()))
                 return safe->consoles[(size_t) safe->activeConsole]->getLastSceneText();
             return juce::String();
-        } };
+        },
+        [safe] (int n)
+        {
+            if (safe == nullptr) return;
+            Action a;
+            a.type = Action::recallScene;
+            a.number = n;
+            safe->midi->learnAction (a);
+        },
+        nullptr };   // the show's own MIDI is already in each snapshot's trigger
 
     scopeEditor = new SnapshotsPanel (std::move (h));
     scopeWindow = std::make_unique<ToolWindow> (*this, "Snapshots", scopeEditor, "snapshotsWindow", [safe]
@@ -2384,6 +2402,27 @@ void MainComponent::startNewShow()
     consoleNote = "New show";
 }
 
+// One switch for the whole show: every plugin runs in its own helper process,
+// and so do the ones added later. Plugin editors are closed first (their
+// plugin is swapped for the helper's copy).
+void MainComponent::setIsolateAll (bool on)
+{
+    if (on == engine.isIsolateAll())
+        return;
+
+    if (on)
+    {
+        dock.releaseEditor();
+        closeAllEditors();
+    }
+
+    juce::String error;
+    const bool ok = engine.setIsolateAll (on, error);
+    consoleNote = on ? (ok ? "All plugins now run in their own process" : "Some plugins couldn't move: " + error)
+                     : "New plugins run inside LiveRack again";
+    refreshAll();
+}
+
 void MainComponent::afterShowLoaded()
 {
     engine.setShowEdited (false);
@@ -2421,6 +2460,8 @@ void MainComponent::showShowMenu()
     m.addSeparator();
     m.addItem (4, "New Show");
     m.addSeparator();
+    m.addItem (6, "Run all plugins in their own process (experimental)", true, engine.isIsolateAll());
+    m.addSeparator();
     m.addItem (-1, "LiveRack " + juce::String (JUCE_APPLICATION_VERSION_STRING), false);
 
     juce::Component::SafePointer<MainComponent> safe (this);
@@ -2432,6 +2473,7 @@ void MainComponent::showShowMenu()
         if (r == 3) safe->openShow();
         if (r == 4) safe->newShow();
         if (r == 5) AppSettings::set ("recentShows", {});
+        if (r == 6) safe->setIsolateAll (! safe->engine.isIsolateAll());
         if (r >= 100) safe->openRecentShow (r - 100);
     });
 }
@@ -2823,7 +2865,7 @@ void MainComponent::selectRackForChannel (int console, int channel)
     for (int i = 0; i < engine.getNumRacks(); ++i)
     {
         const auto c = engine.getRackConfig (i);
-        if (c.consoleChannel == channel && (consoles.size() < 2 || c.console == console))
+        if ((c.consoleChannel == channel || (c.stereo && c.consoleChannel2 == channel)) && (consoles.size() < 2 || c.console == console))
         {
             select (i, -1);
             return;
@@ -3155,6 +3197,7 @@ juce::String MainComponent::buildWebState (const juce::String& query)
         ro->setProperty ("in", juce::Array<juce::var> { cfg.input[0], cfg.input[1] });
         ro->setProperty ("out", juce::Array<juce::var> { cfg.output[0], cfg.output[1] });
         ro->setProperty ("console", cfg.consoleChannel);
+        ro->setProperty ("console2", cfg.consoleChannel2);
         ro->setProperty ("consoleIndex", cfg.console);   // which console, with more than one
 
         const int point = engine.getStereoPoint (i);
@@ -3422,6 +3465,7 @@ void MainComponent::addLiveState (juce::DynamicObject& r)
         extra.add (ev);
     }
     r.setProperty ("rackInfo", extra);
+    r.setProperty ("isolateAll", engine.isIsolateAll());
 
     // What each latency group is aligned to (0 = no group)
     juce::Array<juce::var> groupMs;
@@ -3880,6 +3924,10 @@ bool MainComponent::handleServerCommand (const juce::String& cmd, const juce::va
             refreshAll();
         }
     }
+    else if (cmd == "isolateAll")
+    {
+        setIsolateAll (c.hasProperty ("on") ? (bool) c["on"] : ! engine.isIsolateAll());
+    }
     else if (cmd == "server")
     {
         if (c.hasProperty ("multiCore"))         engine.setMultiCore ((bool) c["multiCore"]);
@@ -4035,6 +4083,10 @@ bool MainComponent::handleWebEditCommand (const juce::String& cmd, const juce::v
         }
         if (c.hasProperty ("console"))
             cfg.consoleChannel = juce::jmax (0, (int) c["console"]);
+        if (c.hasProperty ("console2"))
+            cfg.consoleChannel2 = juce::jmax (0, (int) c["console2"]);
+        if (! cfg.stereo)
+            cfg.consoleChannel2 = 0;     // only a stereo rack has a second channel
         if (c.hasProperty ("consoleIndex"))
             cfg.console = juce::jmax (0, (int) c["consoleIndex"]);
         if (c.hasProperty ("safe"))

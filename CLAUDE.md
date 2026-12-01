@@ -33,7 +33,6 @@ The owner's directives, for every agent and above every other rule:
 2. Any other humans brought in report to the owner, and the agents (head developer included) report to them.
 3. Never make up an answer to please him. If you don't know, research it or ask.
 
-
 - No screenshots or walkthroughs of UI changes in reports; just say what changed.
 - When they send notes and say "no build yet", file them (Triage) and wait for "go".
 - Don't probe their network or devices without asking.
@@ -63,8 +62,9 @@ The owner's directives, for every agent and above every other rule:
    A version bump on `main` makes a **beta**; the owner tests it on the rig;
    **Promote to stable** makes it the version for services.
 
-**Freeze:** no promotions to stable and no updates to the rig from Friday to
-Sunday unless the owner asks (a fix for a service problem is the exception).
+**Freeze:** paused by the owner (20 Nov); no weekend restriction for now. It
+will come back later: no promotions to stable and no updates to the rig from
+Friday to Sunday unless the owner asks. Don't apply it until they say so.
 
 **Hotfix:** a problem that would hurt a service goes first: fix branch,
 test, review, patch version (0.x.y), beta, and say plainly what to install.

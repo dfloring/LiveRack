@@ -12,7 +12,7 @@
 #include "DevicesPanel.h"
 #include "DriverSettingsPanel.h"
 #include "ConsoleLinkPanel.h"
-#include "RoutingMatrix.h"
+#include "RoutingScreen.h"
 #include "SnapshotsPanel.h"
 #include "PluginsPanel.h"
 #include "MidiControl.h"
@@ -364,6 +364,7 @@ private:
     void setTwoWindows (bool);
     bool isTwoWindows() const { return rackWindow != nullptr; }
     void loadLibrary();
+    void applyLibrary (const juce::Array<juce::PluginDescription>& types);
 
     // Shows and snapshots
     void showShowMenu();
@@ -386,6 +387,9 @@ private:
     ClientComponent& owner;
     PluginLibrary library { RackEngine::getSettingsDir().getChildFile ("client-plugin-library.xml") };
     bool libraryLoaded = false, scanWasRunning = false;
+    // A list that arrived while the plugin picker was open; applied when it closes
+    juce::Array<juce::PluginDescription> pendingTypes;
+    bool hasPendingTypes = false;
 
     int selectedRack = -1, selectedSlot = -1;
     int serverSelectedRack = -2, serverSelectedSlot = -2;   // last seen, to follow the server's selection
@@ -426,7 +430,7 @@ private:
 
     std::unique_ptr<juce::Component> tool;   // Devices, Routing, Plugins or Snapshots
     DevicesPanel* devicesPanel = nullptr;
-    RoutingMatrix* routingMatrix = nullptr;
+    RoutingScreen* routingScreen = nullptr;
     SnapshotsPanel* snapshotsPanel = nullptr;
 
     class PickerOverlay;
@@ -920,7 +924,7 @@ ClientComponent::ClientView::ClientView (ClientComponent& o, const juce::String&
     midi = std::make_unique<MidiControl> (live, *this, "client-midi-control.xml", false);
     {
         juce::Component::SafePointer<ClientView> safe (this);
-        midi->onChanged = [safe] { if (safe != nullptr) { safe->statusBar->repaint(); if (safe->devicesPanel != nullptr) safe->devicesPanel->refresh(); } };
+        midi->onChanged = [safe] { if (safe != nullptr) { safe->statusBar->repaint(); if (safe->devicesPanel != nullptr) safe->devicesPanel->refresh(); if (safe->snapshotsPanel != nullptr) safe->snapshotsPanel->refresh(); } };
     }
     {
         juce::StringArray saved;
@@ -1050,10 +1054,25 @@ void ClientComponent::ClientView::loadLibrary()
                     if (d.loadFromXml (*xml))
                         types.add (d);
                 }
-        safe->library.rebuild (types);
-        safe->strips.forgetMeters();
-        safe->strips.refresh();
+        safe->applyLibrary (types);
     });
+}
+
+// The open picker points into the library's families, so rebuilding under it
+// leaves it pointing at freed memory. Wait until it closes.
+void ClientComponent::ClientView::applyLibrary (const juce::Array<juce::PluginDescription>& types)
+{
+    if (pickerOverlay != nullptr)
+    {
+        pendingTypes = types;
+        hasPendingTypes = true;
+        return;
+    }
+
+    hasPendingTypes = false;
+    library.rebuild (types);
+    strips.forgetMeters();
+    strips.refresh();
 }
 
 void ClientComponent::ClientView::timerCallback()
@@ -1314,8 +1333,8 @@ void ClientComponent::ClientView::select (int rack, int slot)
 
     refreshAll();
     strips.scrollToRack (selectedRack);
-    if (routingMatrix != nullptr)
-        routingMatrix->setSelectedRack (rack);
+    if (routingScreen != nullptr)
+        routingScreen->setSelectedRack (rack);
 }
 
 void ClientComponent::ClientView::stepRack (int delta)
@@ -1353,7 +1372,7 @@ void ClientComponent::ClientView::refreshAll()
     hotBar.repaint();
     pageTabs.repaint();
     keysBar->repaint();
-    if (routingMatrix != nullptr)  routingMatrix->refresh();
+    if (routingScreen != nullptr)  routingScreen->refresh();
     if (snapshotsPanel != nullptr) snapshotsPanel->refresh();
 
     if (pickerOverlay == nullptr)
@@ -1381,7 +1400,7 @@ void ClientComponent::ClientView::setView (View v)
     {
         tool.reset();
         devicesPanel = nullptr;
-        routingMatrix = nullptr;
+        routingScreen = nullptr;
         snapshotsPanel = nullptr;
         juce::Component::SafePointer<ClientView> safe (this);
 
@@ -1412,8 +1431,8 @@ void ClientComponent::ClientView::setView (View v)
         }
         else if (v == View::routing)
         {
-            routingMatrix = new RoutingMatrix (live);
-            routingMatrix->onSelectRack = [safe] (int r)
+            routingScreen = new RoutingScreen (live);
+            routingScreen->onSelectRack = [safe] (int r)
             {
                 if (safe != nullptr && r != safe->selectedRack)
                 {
@@ -1422,8 +1441,8 @@ void ClientComponent::ClientView::setView (View v)
                     safe->refreshAll();
                 }
             };
-            routingMatrix->setSelectedRack (selectedRack);
-            tool.reset (routingMatrix);
+            routingScreen->setSelectedRack (selectedRack);
+            tool.reset (routingScreen);
         }
         else if (v == View::plugins)
         {
@@ -1478,6 +1497,24 @@ void ClientComponent::ClientView::setView (View v)
                     if (safe == nullptr || safe->live.getNumConsoles() == 0) return juce::String();
                     const auto c = safe->live.getConsole (0);
                     return c.currentScene >= 0 ? juce::String (c.currentScene) : juce::String();
+                },
+                [safe] (int n)
+                {
+                    if (safe == nullptr || safe->midi == nullptr) return;
+                    Action a;
+                    a.type = Action::recallScene;
+                    a.number = n;
+                    safe->midi->learnAction (a);
+                },
+                [safe] (int n) -> juce::String
+                {
+                    // Only this computer's learned controls: the Client's MIDI isn't part of the show
+                    if (safe == nullptr || safe->midi == nullptr) return {};
+                    juce::StringArray parts;
+                    for (auto& mm : safe->midi->getMappings())
+                        if (! mm.isParameter && mm.action.type == Action::recallScene && mm.action.number == n)
+                            parts.add (mm.describeControl());
+                    return parts.joinIntoString (", ");
                 } };
             snapshotsPanel = new SnapshotsPanel (std::move (h));
             tool.reset (snapshotsPanel);
@@ -1900,6 +1937,8 @@ void ClientComponent::ClientView::showAddPluginMenu (int rack)
         {
             if (safe == nullptr) return;
             safe->pickerOverlay.reset();
+            if (safe->hasPendingTypes)
+                safe->applyLibrary (safe->pendingTypes);
             safe->refreshAll();
         });
     };
@@ -2141,6 +2180,9 @@ void ClientComponent::ClientView::showShowMenu()
         m.addSeparator();
         m.addItem (4, "New Show");
         m.addSeparator();
+        // Same switch as Native's show menu; the server moves the plugins
+        m.addItem (6, "Run all plugins in their own process (experimental)", true, (bool) safe->state()["isolateAll"]);
+        m.addSeparator();
         m.addItem (-1, "Shows are kept on the server, in " + data["showsFolder"].toString(), false);
 
         m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&safe->loadButton), [safe, data] (int r)
@@ -2148,6 +2190,7 @@ void ClientComponent::ClientView::showShowMenu()
             if (safe == nullptr || r == 0) return;
             if (r == 1) safe->saveButton.triggerClick();
             if (r == 2) safe->saveShowAs();
+            if (r == 6) safe->send (makeCmd ("isolateAll", { { "on", ! (bool) safe->state()["isolateAll"] } }));
             if (r == 4)
                 safe->openOrNew ([safe] (bool save) { if (safe != nullptr) safe->send (makeCmd ("showNew", { { "save", save } })); }, "starting a new show");
             if (r >= 1000 && r < 2000)

@@ -16,6 +16,7 @@ struct RackConfig
     int input[2]  { 0, 1 };      // L (or mono), R
     int output[2] { 0, 1 };
     int consoleChannel = 0;      // console input channel this rack belongs to (1-based, 0 = none)
+    int consoleChannel2 = 0;     // a stereo rack's second (right) console channel, 0 = none
     int console = 0;             // which linked console that channel is on
     bool recallSafe = false;     // scene recalls leave this rack alone
     int colourIndex = -1;        // palette entry, -1 = automatic (by position)
@@ -26,7 +27,7 @@ struct RackConfig
     int numChannels() const { return numOutputs(); }
     bool isMonoToStereo() const { return monoToStereo && ! stereo; }
     juce::String formatName() const { return stereo ? "ST" : monoToStereo ? "M>S" : "MONO"; }
-    int effectiveColour (int rackIndex) const { return colourIndex >= 0 ? colourIndex : rackIndex; }
+    int effectiveColour (int rackIndex) const { return colourIndex >= 0 ? colourIndex : rackIndex % 8; }   // automatic: first 8 palette entries
     void patchContiguous (int firstIn, int firstOut)
     {
         input[0] = firstIn;  input[1] = firstIn + 1;
@@ -154,7 +155,7 @@ public:
 
     //==============================================================================
     // Plugins inside a rack (message thread only)
-    bool addPlugin (int rack, const juce::PluginDescription&, juce::String& error, int slotId = 0, bool isolated = false);
+    bool addPlugin (int rack, const juce::PluginDescription&, juce::String& error, int slotId = 0, bool isolated = false, bool applyIsolateAll = true);
     void removePlugin (int rack, int slot);
     void moveSlot (int rack, int from, int to);             // swap neighbours
     void moveSlotTo (int rack, int from, int toIndex);      // drag-and-drop reorder
@@ -174,11 +175,32 @@ public:
     // isolate: -1 = as it is now, 0 = inside LiveRack, 1 = in its own helper process
     bool replacePlugin (int rack, int slot, const juce::PluginDescription&, juce::String& error, int isolate = -1);
 
+    // Side chain: a plugin's second input bus, fed straight from one input of the audio driver
+    // (0-based, like RackConfig::input). A rack runs on one driver, so the source only reaches
+    // the plugin when it is on the rack's own driver (resolved). input -1 = off. Not part of
+    // snapshots. A bus with two channels gets the same input on both.
+    struct SlotSidechain
+    {
+        bool available = false;    // the plugin has a side chain input
+        int driver = 0, input = -1;
+        int channels = 0;          // what the plugin took (0 = bus off)
+        bool resolved = false;     // the source is on this rack's driver and the plugin took the bus
+    };
+    SlotSidechain getSlotSidechain (int rack, int slot) const;
+    void setSlotSidechain (int rack, int slot, int driver, int input);
+
     // Isolation (experimental): the plugin runs in a helper process, so a
     // crash only takes out that plugin. See IsolatedPlugin.h.
     bool isSlotIsolated (int rack, int slot) const;
     bool setSlotIsolated (int rack, int slot, bool isolated, juce::String& error);
     void crashIsolatedSlot (int rack, int slot); // test: makes the helper crash
+
+    // "Isolate all plugins": one switch for the show. Turning it on moves every
+    // plugin into its own helper process and keeps new ones there. Turning it
+    // off only stops isolating new plugins (running ones stay as they are).
+    // Off for every show until someone turns it on (the default is unchanged).
+    bool isIsolateAll() const { return isolateAll; }
+    bool setIsolateAll (bool on, juce::String& error);
 
     // Each loaded plugin has an id that stays the same while it is moved
     // around (used by Hot Plugins, User Keys and controller mappings)
@@ -314,6 +336,7 @@ private:
     std::vector<RackPage> pages;
     int currentPage = -1;
     std::vector<int> hotPlugins;
+    bool isolateAll = false; // saved in the show file
     std::atomic<double> bpm { 120.0 };
     std::atomic<bool> multiCore { true };
     std::map<const Rack*, std::pair<float, juce::uint32>> rackLoadHolds;
@@ -323,6 +346,9 @@ private:
    #if LIVERACK_PREVIEW_HOOKS
     friend struct PreviewHooks;
     void previewPrepare (double sr, int bs);
+    const float* previewRackBuffer (int rack) const;
     void previewProcess (juce::AudioBuffer<float>& in, juce::AudioBuffer<float>& out);
+    void previewProcessFirstDriver (Driver& d, juce::AudioBuffer<float>& in, juce::AudioBuffer<float>& out);
+    Driver& previewFirstDriver() { return *drivers.front(); }
    #endif
 };
