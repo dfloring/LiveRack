@@ -466,6 +466,18 @@ struct PreviewHooks
         grid.toggleLink (a, 73);
         say ("first mix row links as 73: " + juce::String (e.getRackConfig (a).consoleChannel) + " (expect 73), label '" + grid.rowLabel (73) + "'");
 
+        // Console channel names, as a Yamaha console answers and announces them
+        auto& con = *m.consoles[0];
+        con.handleRcpLine ("OK get MIXER:Current/InCh/Label/Name 0 0 \"Kick Drum\"");
+        con.handleRcpLine ("NOTIFY set MIXER:Current/Mix/Label/Name 0 0 \"Vocal Bus\"");
+        con.handleRcpLine ("OK get MIXER:Current/InCh/Label/Name 500 0 \"Nowhere\"");   // not on this console: ignored
+        grid.refresh();
+        say ("names: CH 1 '" + grid.channelName (1) + "' (expect 'Kick Drum'), MIX 1 '" + grid.channelName (73) + "' (expect 'Vocal Bus'), CH 2 '" + grid.channelName (2) + "' (expect '')");
+        con.handleRcpLine ("NOTIFY set MIXER:Current/InCh/Label/Name 0 0 \"Kick In\"");
+        say ("renamed on the console: '" + con.getChannelName (1) + "' (expect 'Kick In'), names listed " + juce::String (con.getChannelNames().size()) + " (expect 73)");
+        say ("X32 addresses: " + ConsoleLink::x32NameAddress (1) + " " + ConsoleLink::x32NameAddress (33) + " " + ConsoleLink::x32NameAddress (49)
+             + " (expect /ch/01/config/name /bus/01/config/name /mtx/01/config/name); Yamaha asks '" + ConsoleLink::rcpNameRequest (ConsoleLink::Type::yamahaRcp, 73) + "' (expect 'get MIXER:Current/Mix/Label/Name 0 0')");
+
         // The same grid on a connection to the server
         linksLive = std::make_unique<RemoteConnection> ("127.0.0.1", m.webRemote.getPort());
         juce::Timer::callAfterDelay (2500, [b]
@@ -479,6 +491,8 @@ struct PreviewHooks
             const auto cb = m.engine.getRackConfig (b);
             say2 ("over the network: rack linked to 7 on the server " + juce::String (cb.consoleChannel) + " (expect 7)");
             linksRemote->toggleLink (a, 7);
+            say2 ("over the network: CH 1 is named '" + linksRemote->channelName (1) + "' (expect 'Kick In'), MIX 1 '" + linksRemote->channelName (73) + "' (expect 'Vocal Bus')");
+            m.consoles[0]->handleRcpLine ("NOTIFY set MIXER:Current/InCh/Label/Name 0 0 \"Snare\"");
         });
         juce::Timer::callAfterDelay (5500, [&m, a, b]
         {
@@ -486,6 +500,7 @@ struct PreviewHooks
             say2 ("over the network: 7 moved to the other rack " + juce::String (ca.consoleChannel) + ", the first has " + juce::String (cb.consoleChannel) + " (expect 7, 0)");
             const auto copy = linksLive->getRackConfig (a);
             say2 ("the copy sees " + juce::String (copy.consoleChannel) + " (expect 7)");
+            say2 ("over the network: console renamed CH 1, the grid shows '" + linksRemote->channelName (1) + "' (expect 'Snare')");
         });
     }
     static void say2 (const juce::String& t) { std::cerr << "LINKS " << t << std::endl; }

@@ -61,6 +61,7 @@ struct LiveConsole
     juce::String selectedRack;          // the rack on the last selected channel, if any
     juce::uint32 lastActivityMs = 0;    // on this computer's millisecond counter, 0 = never
     int logCounter = 0;                 // goes up as messages arrive (the log itself: getConsoleLog)
+    juce::StringArray channelNames;     // the console's own names, by position in ConsoleLink::Layout (index 0 = position 1); empty = none
 };
 
 // The OSC remote or the web remote

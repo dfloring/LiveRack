@@ -33,12 +33,14 @@ private:
     void timerCallback() override;
     int numRows() const;
     juce::String rowLabel (int channel) const;
+    juce::String channelName (int channel) const;   // the console's name for it, or empty
     bool linked (int rack, int channel) const;
 
     LiveConnection& engine;
     int console = 0;
     ConsoleLink::Layout layout;   // the channels the shown console has
     bool allRacks = false;
+    juce::StringArray names; // the console's channel names, index 0 = channel 1
     int highlighted = 0;     // the channel last selected on the console
     juce::String message;    // shown instead of the grid, if any
 

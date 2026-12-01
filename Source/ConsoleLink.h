@@ -2,6 +2,7 @@
 #include <juce_core/juce_core.h>
 #include <juce_events/juce_events.h>
 #include <juce_osc/juce_osc.h>
+#include <map>
 
 // Listens to a mixing console on the network and reports scene recalls and
 // channel selection, so LiveRack can follow the console (like Waves ProLink).
@@ -75,6 +76,15 @@ public:
         }
         return {};
     }
+
+    // The names the console gives its channels, by position in the Layout list
+    // (1-based: inputs, then mixes, then matrixes). Empty = none known.
+    // Asked for on connect and kept up to date when the console renames one.
+    juce::String getChannelName (int position) const;
+    juce::StringArray getChannelNames() const;   // index 0 is position 1, trailing empties cut
+    // The question that asks the console for one position's name ("" if none)
+    static juce::String rcpNameRequest (Type, int position);
+    static juce::String x32NameAddress (int position);
 
     // X32: listen for the next recall-type message and use its address
     void startLearning();
@@ -150,6 +160,13 @@ private:
     int lastSelectedChannel = 0;
     juce::uint32 lastActivityMs = 0;
     void channelSelected (int channel);
+    void setChannelName (int position, const juce::String&);
+    void requestNames();
+    int positionForRcpName (const juce::String& path, int index) const;
+    std::map<int, juce::String> channelNames;
+   #if LIVERACK_PREVIEW_HOOKS
+    friend struct PreviewHooks;
+   #endif
     juce::uint32 lastSceneEventMs = 0, lastOscReceivedMs = 0;
     int ticks = 0;
 
