@@ -28,7 +28,7 @@ public:
     bool isBusesLayoutSupported (const BusesLayout& l) const override
     {
         const auto in = l.getMainInputChannelSet(), out = l.getMainOutputChannelSet(), sc = l.getChannelSet (true, 1);
-        return ! in.isDisabled() && in == out
+        return ! in.isDisabled() && ! out.isDisabled() && out.size() <= in.size()
                && ((sc.isDisabled() && ! PROBE_BUS_ON) || sc == juce::AudioChannelSet::mono() || sc == juce::AudioChannelSet::stereo());
     }
 
