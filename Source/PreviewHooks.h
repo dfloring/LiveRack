@@ -2268,24 +2268,6 @@ struct PreviewHooks
             });
         }
 
-        // DEBUG-TEMP
-        for (int rr : { rackF, rackG })
-            if (auto* pl = e.getPlugin (rr, 0))
-            {
-                juce::String t = "DEBUG rack " + juce::String (rr) + " ins " + juce::String (pl->getBusCount (true)) + ":";
-                for (int b = 0; b < pl->getBusCount (true); ++b)
-                    t << " [" << pl->getBus (true, b)->getName() << " en " << (int) pl->getBus (true, b)->isEnabled() << " ch " << pl->getBus (true, b)->getNumberOfChannels()
-                      << " cur " << pl->getBus (true, b)->getCurrentLayout().getDescription() << " def " << pl->getBus (true, b)->getDefaultLayout().getDescription() << "]";
-                auto lay = pl->getBusesLayout();
-                auto l2 = lay;
-                if (l2.inputBuses.size() > 1) l2.inputBuses.getReference (1) = juce::AudioChannelSet::stereo();
-                auto l3 = lay;
-                if (l3.inputBuses.size() > 1) l3.inputBuses.getReference (1) = juce::AudioChannelSet::disabled();
-                t << " supportsStereoSC " << (int) pl->checkBusesLayoutSupported (l2) << " supportsDisabledSC " << (int) pl->checkBusesLayoutSupported (l3)
-                  << " isolated " << (int) e.isSlotIsolated (rr, 0);
-                sidechainSay (t);
-            }
-
         // No source, bus stays on: silence on the key, not input 1 (which carries 0.1)
         feed ({ { 0, 0.1f }, { 1, 0.3f }, { 9, 0.2f }, { 10, 0.25f } });
         sidechainSay ("bus that stays on, no source: out " + level (9) + " (expect 0.200), channels " + juce::String (sc (rackF).channels)
