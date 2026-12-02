@@ -2284,19 +2284,6 @@ struct PreviewHooks
                 t << " supportsStereoSC " << (int) pl->checkBusesLayoutSupported (l2) << " supportsDisabledSC " << (int) pl->checkBusesLayoutSupported (l3)
                   << " isolated " << (int) e.isSlotIsolated (rr, 0);
                 sidechainSay (t);
-                // DEBUG-TEMP2: try the layouts requestLayout tries, step by step
-                for (auto scSet : { juce::AudioChannelSet::stereo(), juce::AudioChannelSet::mono(), juce::AudioChannelSet::disabled() })
-                {
-                    auto tl = pl->getBusesLayout();
-                    tl.inputBuses.getReference (0) = juce::AudioChannelSet::mono();
-                    tl.outputBuses.getReference (0) = juce::AudioChannelSet::mono();
-                    tl.inputBuses.getReference (1) = scSet;
-                    const bool chk = pl->checkBusesLayoutSupported (tl);
-                    const bool set = chk && pl->setBusesLayout (tl);
-                    sidechainSay ("DEBUG2 rack " + juce::String (rr) + " sc " + scSet.getDescription() + " check " + juce::String ((int) chk) + " set " + juce::String ((int) set)
-                                  + " now en " + juce::String ((int) pl->getBus (true, 1)->isEnabled()) + " outs " + juce::String (pl->getBusCount (false))
-                                  + " out0 " + pl->getBus (false, 0)->getCurrentLayout().getDescription());
-                }
             }
 
         // No source, bus stays on: silence on the key, not input 1 (which carries 0.1)
