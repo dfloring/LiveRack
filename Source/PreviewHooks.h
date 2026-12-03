@@ -2132,7 +2132,7 @@ struct PreviewHooks
                 if (d.name == name) return d;
             return juce::PluginDescription {};
         };
-        const auto probe = find ("SidechainProbe"), comp = find ("DemoCompressor");
+        const auto probe = find ("SidechainProbe"), comp = find ("DemoCompressor"), fixed = find ("SidechainFixed");
         juce::String err;
 
         RackConfig a;   // mono, input 1 -> output 1
@@ -2150,6 +2150,33 @@ struct PreviewHooks
         const int rackD = e.addRack (d);
         e.addPlugin (rackD, comp, err);
         e.addPlugin (rackD, probe, err);
+
+        // The same checks for plugins in their own process (the crash-protected path)
+        RackConfig iso;   // mono, input 9
+        iso.name = "Isolated"; iso.input[0] = 8; iso.output[0] = 8;
+        const int rackI = e.addRack (iso);
+        e.addPlugin (rackI, probe, err, 0, true);
+
+        // A plugin whose side chain bus can't be switched off: without a source it must get silence
+        RackConfig f1;    // in the app
+        f1.name = "Fixed"; f1.input[0] = 9; f1.output[0] = 9;
+        const int rackF = e.addRack (f1);
+        e.addPlugin (rackF, fixed, err);
+
+        RackConfig f2;    // in its own process
+        f2.name = "Fixed isolated"; f2.input[0] = 10; f2.output[0] = 10;
+        const int rackG = e.addRack (f2);
+        e.addPlugin (rackG, fixed, err, 0, true);
+
+        // The same two on a stereo rack: the plugin only takes a stereo main bus, so there its side chain bus can be on
+        RackConfig f3;
+        f3.name = "Fixed stereo"; f3.stereo = true; f3.patchContiguous (11, 11);
+        const int rackH = e.addRack (f3);
+        e.addPlugin (rackH, fixed, err);
+        RackConfig f4;
+        f4.name = "Fixed stereo isolated"; f4.stereo = true; f4.patchContiguous (13, 13);
+        const int rackJ = e.addRack (f4);
+        e.addPlugin (rackJ, fixed, err, 0, true);
 
         e.previewPrepare (48000.0, 480);
 
@@ -2234,6 +2261,49 @@ struct PreviewHooks
             if (std::abs (out.getSample (6, i)) > 0.005f) { if (first < 0) first = i; last = i; }
         sidechainSay ("latency: rack reports " + juce::String (e.getRackLatencySamples (rd)) + " samples, main at " + juce::String (first)
               + ", reference at " + juce::String (last) + " (expect 144, 10, 154)");
+
+        // Isolated: input 9 is the main input, input 2 the key
+        feed ({ { 0, 0.1f }, { 1, 0.3f }, { 8, 0.05f } });
+        sidechainSay ("isolated, no source: out " + level (8) + " (expect 0.050), available " + juce::String ((int) sc (rackI).available)
+              + " channels " + juce::String (sc (rackI).channels) + " isolated " + juce::String ((int) e.isSlotIsolated (rackI, 0)) + " (expect 1, 0, 1)");
+
+        e.setSlotSidechain (rackI, 0, 0, 1);
+        feed ({ { 0, 0.1f }, { 1, 0.3f }, { 8, 0.05f } });
+        sidechainSay ("isolated, source input 2: out " + level (8) + " (expect 0.350), resolved " + juce::String ((int) sc (rackI).resolved)
+              + " channels " + juce::String (sc (rackI).channels) + " (expect 1, 2)");
+
+        e.setSlotSidechain (rackI, 0, 0, -1);
+        feed ({ { 0, 0.1f }, { 1, 0.3f }, { 8, 0.05f } });
+        sidechainSay ("isolated, cleared: out " + level (8) + " (expect 0.050), channels " + juce::String (sc (rackI).channels) + " (expect 0)");
+
+        // A helper that crashes and restarts keeps its side chain
+        e.setSlotSidechain (rackI, 0, 0, 1);
+        if (auto* p = dynamic_cast<IsolatedPlugin*> (e.getPlugin (rackI, 0)))
+        {
+            p->crashHelper();
+            juce::Timer::callAfterDelay (6000, [&m, rackI]
+            {
+                auto& en = m.engine;
+                juce::AudioBuffer<float> in2 (16, 480), out2 (16, 480);
+                for (int i = 0; i < 480; ++i) { in2.setSample (0, i, 0.1f); in2.setSample (1, i, 0.3f); in2.setSample (8, i, 0.05f); }
+                for (int k = 0; k < 4; ++k) en.previewProcess (in2, out2);
+                auto* ip = dynamic_cast<IsolatedPlugin*> (en.getPlugin (rackI, 0));
+                sidechainSay ("isolated, after a crash: restarts " + juce::String (ip != nullptr ? ip->getRestartCount() : -1) + " out "
+                              + juce::String (out2.getSample (8, 400), 3) + " (expect 1, 0.350)");
+            });
+        }
+
+        // No source, bus stays on: silence on the key, not input 1 (which carries 0.1)
+        feed ({ { 0, 0.1f }, { 1, 0.3f }, { 9, 0.2f }, { 10, 0.25f }, { 11, 0.15f }, { 13, 0.35f } });
+        sidechainSay ("mono rack, no source: out " + level (9) + " (expect 0.200)");
+        sidechainSay ("same, isolated: out " + level (10) + " (expect 0.250)");
+        sidechainSay ("stereo rack, bus stays on, no source: out " + level (11) + " (expect 0.150)");
+        sidechainSay ("same, isolated: out " + level (13) + " (expect 0.350)");
+
+        e.setSlotSidechain (rackF, 0, 0, 1);
+        e.setSlotSidechain (rackG, 0, 0, 1);
+        feed ({ { 0, 0.1f }, { 1, 0.3f }, { 9, 0.2f }, { 10, 0.25f } });
+        sidechainSay ("bus that stays on, source input 2: out " + level (9) + " isolated " + level (10) + " (expect 0.500, 0.550)");
     }
 
     static void sidechainSay (const juce::String& text) { std::cerr << "SIDECHAIN " << text << std::endl; }
