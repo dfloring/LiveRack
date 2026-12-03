@@ -2153,6 +2153,16 @@ struct PreviewHooks
         const int rackG = e.addRack (f2);
         e.addPlugin (rackG, fixed, err, 0, true);
 
+        // The same two on a stereo rack: the plugin only takes a stereo main bus, so there its side chain bus can be on
+        RackConfig f3;
+        f3.name = "Fixed stereo"; f3.stereo = true; f3.patchContiguous (11, 11);
+        const int rackH = e.addRack (f3);
+        e.addPlugin (rackH, fixed, err);
+        RackConfig f4;
+        f4.name = "Fixed stereo isolated"; f4.stereo = true; f4.patchContiguous (13, 13);
+        const int rackJ = e.addRack (f4);
+        e.addPlugin (rackJ, fixed, err, 0, true);
+
         e.previewPrepare (48000.0, 480);
 
         juce::AudioBuffer<float> in (16, 480), out (16, 480);
@@ -2269,10 +2279,12 @@ struct PreviewHooks
         }
 
         // No source, bus stays on: silence on the key, not input 1 (which carries 0.1)
-        feed ({ { 0, 0.1f }, { 1, 0.3f }, { 9, 0.2f }, { 10, 0.25f } });
-        sidechainSay ("bus that stays on, no source: out " + level (9) + " (expect 0.200), channels " + juce::String (sc (rackF).channels)
+        feed ({ { 0, 0.1f }, { 1, 0.3f }, { 9, 0.2f }, { 10, 0.25f }, { 11, 0.15f }, { 13, 0.35f } });
+        sidechainSay ("mono rack, no source: out " + level (9) + " (expect 0.200)");
+        sidechainSay ("same, isolated: out " + level (10) + " (expect 0.250)");
+        sidechainSay ("stereo rack, bus stays on, no source: out " + level (11) + " (expect 0.150), channels " + juce::String (sc (rackH).channels)
                       + " (expect 2)");
-        sidechainSay ("same, isolated: out " + level (10) + " (expect 0.250), channels " + juce::String (sc (rackG).channels) + " (expect 2)");
+        sidechainSay ("same, isolated: out " + level (13) + " (expect 0.350), channels " + juce::String (sc (rackJ).channels) + " (expect 2)");
 
         e.setSlotSidechain (rackF, 0, 0, 1);
         e.setSlotSidechain (rackG, 0, 0, 1);
