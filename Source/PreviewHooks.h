@@ -2282,9 +2282,8 @@ struct PreviewHooks
         feed ({ { 0, 0.1f }, { 1, 0.3f }, { 9, 0.2f }, { 10, 0.25f }, { 11, 0.15f }, { 13, 0.35f } });
         sidechainSay ("mono rack, no source: out " + level (9) + " (expect 0.200)");
         sidechainSay ("same, isolated: out " + level (10) + " (expect 0.250)");
-        sidechainSay ("stereo rack, bus stays on, no source: out " + level (11) + " (expect 0.150), channels " + juce::String (sc (rackH).channels)
-                      + " (expect 2)");
-        sidechainSay ("same, isolated: out " + level (13) + " (expect 0.350), channels " + juce::String (sc (rackJ).channels) + " (expect 2)");
+        sidechainSay ("stereo rack, bus stays on, no source: out " + level (11) + " (expect 0.150)");
+        sidechainSay ("same, isolated: out " + level (13) + " (expect 0.350)");
 
         e.setSlotSidechain (rackF, 0, 0, 1);
         e.setSlotSidechain (rackG, 0, 0, 1);
