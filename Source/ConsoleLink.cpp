@@ -229,7 +229,6 @@ void ConsoleLink::setChannelName (int position, const juce::String& name)
         channelNames.erase (position);
     else
         channelNames[position] = clean;
-    addLog ("Channel " + juce::String (position) + " is named '" + clean + "'");
 }
 
 juce::String ConsoleLink::getChannelName (int position) const
