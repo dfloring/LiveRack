@@ -7,8 +7,8 @@
 class ConsoleLink::RcpThread : public juce::Thread
 {
 public:
-    RcpThread (ConsoleLink& o, juce::String h, juce::String list)
-        : juce::Thread ("Yamaha RCP"), owner (o), host (std::move (h)), sceneList (std::move (list)) {}
+    RcpThread (ConsoleLink& o, juce::String h, juce::String list, juce::StringArray nameRequests)
+        : juce::Thread ("Yamaha RCP"), owner (o), host (std::move (h)), sceneList (std::move (list)), names (std::move (nameRequests)) {}
 
     ~RcpThread() override { stopThread (4000); }
 
@@ -28,6 +28,8 @@ public:
             SocketUtil::keepInThisProcess (socket);
             owner.post ("#connected");
             send (socket, "sscurrent_ex " + sceneList); // ask for the current scene
+            for (auto& q : names)                       // and for every channel's name
+                send (socket, q);
             auto lastSend = juce::Time::getMillisecondCounter();
 
             juce::String pending;
@@ -80,6 +82,7 @@ private:
 
     ConsoleLink& owner;
     juce::String host, sceneList;
+    juce::StringArray names;
 };
 
 //==============================================================================
@@ -131,6 +134,7 @@ void ConsoleLink::start()
     connected = false;
     x32Primed = false;
     currentScene = -1;
+    channelNames.clear();   // another console may have other names
 
     const auto host = settings.address.trim();
 
@@ -140,7 +144,10 @@ void ConsoleLink::start()
     if (isYamaha (settings.type))
     {
         addLog ("Connecting to Yamaha console at " + host + ":49280, scene list " + rcpSceneList());
-        rcp = std::make_unique<RcpThread> (*this, host, rcpSceneList());
+        juce::StringArray questions;
+        for (int p = 1; p <= layoutFor (settings.type).total(); ++p)
+            questions.add (rcpNameRequest (settings.type, p));
+        rcp = std::make_unique<RcpThread> (*this, host, rcpSceneList(), questions);
         rcp->startThread();
     }
     else if (settings.type == Type::behringerX32)
@@ -165,7 +172,78 @@ void ConsoleLink::start()
         sendX32 ("/xremote");
         sendX32 ("/-show/prepos/current");
         sendX32 ("/-stat/selidx");
+        requestNames();
     }
+}
+
+//==============================================================================
+// Channel names. Yamaha: "get MIXER:Current/InCh/Label/Name <ch> 0" answers
+// 'OK get MIXER:Current/InCh/Label/Name <ch> 0 "Kick"', and the console sends
+// the same as a NOTIFY set when someone renames a channel. X32: /ch/01/config/name
+// answers with a string and, with /xremote running, is pushed when it changes.
+// (The DM7 paths are assumed to match the CL/QL ones: not yet seen on a DM7.)
+juce::String ConsoleLink::rcpNameRequest (Type t, int position)
+{
+    const auto l = layoutFor (t);
+    if (position < 1 || position > l.total() || ! isYamaha (t))
+        return {};
+    const char* group = position <= l.inputs ? "InCh" : position <= l.inputs + l.mixes ? "Mix" : "Mtx";
+    const int index = position <= l.inputs ? position : position <= l.inputs + l.mixes ? position - l.inputs : position - l.inputs - l.mixes;
+    return juce::String ("get MIXER:Current/") + group + "/Label/Name " + juce::String (index - 1) + " 0";
+}
+
+juce::String ConsoleLink::x32NameAddress (int position)
+{
+    const auto l = layoutFor (Type::behringerX32);
+    if (position < 1 || position > l.total())
+        return {};
+    const char* group = position <= l.inputs ? "ch" : position <= l.inputs + l.mixes ? "bus" : "mtx";
+    const int index = position <= l.inputs ? position : position <= l.inputs + l.mixes ? position - l.inputs : position - l.inputs - l.mixes;
+    return "/" + juce::String (group) + "/" + juce::String (index).paddedLeft ('0', 2) + "/config/name";
+}
+
+// The position in the Layout list for "MIXER:Current/<group>/Label/Name" and a 0-based index, 0 = not a name
+int ConsoleLink::positionForRcpName (const juce::String& path, int index) const
+{
+    const auto l = layoutFor (settings.type);
+    if (index < 0)
+        return 0;
+    if (path.equalsIgnoreCase ("MIXER:Current/InCh/Label/Name"))  return index < l.inputs   ? index + 1 : 0;
+    if (path.equalsIgnoreCase ("MIXER:Current/Mix/Label/Name"))   return index < l.mixes    ? l.inputs + index + 1 : 0;
+    if (path.equalsIgnoreCase ("MIXER:Current/Mtx/Label/Name"))   return index < l.matrixes ? l.inputs + l.mixes + index + 1 : 0;
+    return 0;
+}
+
+void ConsoleLink::requestNames()
+{
+    for (int p = 1; p <= layoutFor (settings.type).total(); ++p)
+        sendX32 (x32NameAddress (p));
+}
+
+void ConsoleLink::setChannelName (int position, const juce::String& name)
+{
+    const auto clean = name.trim();
+    if (position < 1 || position > layoutFor (settings.type).total() || channelNames[position] == clean)
+        return;
+    if (clean.isEmpty())
+        channelNames.erase (position);
+    else
+        channelNames[position] = clean;
+}
+
+juce::String ConsoleLink::getChannelName (int position) const
+{
+    const auto it = channelNames.find (position);
+    return it != channelNames.end() ? it->second : juce::String();
+}
+
+juce::StringArray ConsoleLink::getChannelNames() const
+{
+    juce::StringArray names;
+    if (! channelNames.empty())
+        for (int p = 1; p <= channelNames.rbegin()->first; ++p)
+            names.add (getChannelName (p));
+    return names;
 }
 
 void ConsoleLink::stop()
@@ -245,8 +323,11 @@ void ConsoleLink::timerCallback()
         if (++ticks % 160 == 0)
             sendX32 ("/xremote");
 
+        const bool was = connected;
         connected = lastOscReceivedMs != 0
                  && juce::Time::getMillisecondCounter() - lastOscReceivedMs < 15000;
+        if (connected && ! was)
+            requestNames();   // the console came back: it may have been renamed meanwhile
     }
 }
 
@@ -275,6 +356,18 @@ void ConsoleLink::handleRcpLine (const juce::String& line)
         else if (t[0] == "OK")
             currentScene = scene;
         return;
+    }
+
+    // OK get MIXER:Current/InCh/Label/Name 0 0 "Kick"   (answer to our question)
+    // NOTIFY set MIXER:Current/InCh/Label/Name 0 0 "Kick"   (renamed on the console)
+    if (t.size() >= 6 && (t[0] == "OK" || t[0] == "NOTIFY") && (t[1] == "get" || t[1] == "set"))
+    {
+        const int position = positionForRcpName (t[2], t[3].getIntValue());
+        if (position > 0)
+        {
+            setChannelName (position, t[5].unquoted());
+            return;
+        }
     }
 
     // Yamaha consoles don't report SEL presses over RCP, but they do report CUE:
@@ -317,6 +410,18 @@ void ConsoleLink::oscMessageReceived (const juce::OSCMessage& m)
         else                      text << "?";
     }
     addLog (text);
+
+    // /ch/01/config/name "Kick"  (also /bus/NN and /mtx/NN)
+    if (m.size() == 1 && m[0].isString() && address.endsWith ("/config/name"))
+    {
+        for (int p = 1; p <= layoutFor (Type::behringerX32).total(); ++p)
+            if (x32NameAddress (p) == address)
+            {
+                setChannelName (p, m[0].getString());
+                break;
+            }
+        return;
+    }
 
     if (m.size() == 0 || ! m[0].isInt32())
         return;
