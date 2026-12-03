@@ -4,7 +4,7 @@
 
 namespace
 {
-    constexpr int labelW = 150, colW = 32, rowH = 34, headerH = 110;
+    constexpr int labelW = 230, colW = 32, rowH = 34, headerH = 110, numberW = 76;
 
     // A rack's name runs up its column: drawn sideways, turned a quarter
     // about the bottom-left of the column. The box is measured *before* the
@@ -96,7 +96,18 @@ public:
 
             g.setColour (offConsole ? Theme::amber : sel ? juce::Colours::white : Theme::text);
             g.setFont (juce::FontOptions (Theme::fontSmall, juce::Font::bold));
-            g.drawText (owner.rowLabel (n), 8, y, labelW - 12, rowH, juce::Justification::centredLeft);
+            if (offConsole)
+            {
+                g.drawText (owner.rowLabel (n), 8, y, labelW - 12, rowH, juce::Justification::centredLeft);
+            }
+            else
+            {
+                // Number first (it stays readable), then the console's own name
+                g.drawText (owner.rowLabel (n), 8, y, numberW, rowH, juce::Justification::centredLeft);
+                g.setColour (sel ? juce::Colours::white : Theme::textDim);
+                g.setFont (juce::FontOptions (Theme::fontSmall));
+                g.drawText (owner.channelName (n), 8 + numberW, y, labelW - 16 - numberW, rowH, juce::Justification::centredLeft, true);
+            }
 
             for (int ci = 0; ci < (int) racks.size(); ++ci)
             {
@@ -178,6 +189,11 @@ juce::String ConsoleLinksGrid::rowLabel (int n) const
     return "MATRIX " + juce::String (n - layout.inputs - layout.mixes);
 }
 
+juce::String ConsoleLinksGrid::channelName (int n) const
+{
+    return juce::isPositiveAndBelow (n - 1, names.size()) ? names[n - 1] : juce::String();
+}
+
 bool ConsoleLinksGrid::linked (int rack, int channel) const
 {
     const auto cfg = engine.getRackConfig (rack);
@@ -237,6 +253,7 @@ void ConsoleLinksGrid::refresh()
         consoleTabs[i]->setToggleState (i == console, juce::dontSendNotification);
     }
 
+    names = engine.getNumConsoles() > 0 ? engine.getConsole (console).channelNames : juce::StringArray();
     layout = engine.getNumConsoles() > 0 ? ConsoleLink::layoutFor (engine.getConsole (console).settings.type)
                                          : ConsoleLink::Layout();
     message = {};
@@ -262,10 +279,11 @@ void ConsoleLinksGrid::timerCallback()
 {
     if (engine.getNumConsoles() == 0)
         return;
-    const int sel = engine.getConsole (console).lastSelectedChannel;
-    if (sel != highlighted)
+    const auto c = engine.getConsole (console);
+    if (c.lastSelectedChannel != highlighted || c.channelNames != names)
     {
-        highlighted = sel;
+        highlighted = c.lastSelectedChannel;
+        names = c.channelNames;   // the console renamed a channel
         grid->repaint();
     }
 }

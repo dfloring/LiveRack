@@ -3333,6 +3333,7 @@ void MainComponent::addLiveState (juce::DynamicObject& r)
             o->setProperty ("selected", c.lastSelectedChannel);
             o->setProperty ("selectedRack", c.selectedRack);
             o->setProperty ("logCounter", c.logCounter);
+            o->setProperty ("channelNames", juce::var (c.channelNames));
             list.add (cv);
         }
         r.setProperty ("consoleLinks", list);

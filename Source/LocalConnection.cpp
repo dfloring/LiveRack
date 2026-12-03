@@ -36,6 +36,7 @@ LiveConsole LocalConnection::getConsole (int i)
             c.selectedRack = services.rackForChannel (i, c.lastSelectedChannel);
         c.lastActivityMs = l->getLastActivityMs();
         c.logCounter = l->getLogCounter();
+        c.channelNames = l->getChannelNames();
     }
     return c;
 }

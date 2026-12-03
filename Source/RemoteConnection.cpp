@@ -729,6 +729,9 @@ LiveConsole RemoteConnection::getConsole (int i)
     c.lastSelectedChannel = (int) v["selected"];
     c.selectedRack = v["selectedRack"].toString();
     c.logCounter = (int) v["logCounter"];
+    if (auto* names = v["channelNames"].getArray())
+        for (auto& n : *names)
+            c.channelNames.add (n.toString());
     c.lastActivityMs = activityFromAge (at (meters["consoleAges"], i));
     return c;
 }
