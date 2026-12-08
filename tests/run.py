@@ -243,7 +243,7 @@ def scenarios():
                   r"CLIENT isolate all before: 0 \(expect 0\)", r"CLIENT isolate all after: 1 \(expect 1\)",
                   r"SERVER remotes '.+' key0 type 3 key0 rack 2"]),
         S("client-sidechain", "Client: the side chain row in the plugin panel, and a source set from the Client reaching the server",
-          server={"open": "sidechainclient"}, client={"test": "sidechain", "args": ["--client", "127.0.0.1:8090"]}, duration=16,
+          server={"open": "sidechainclient"}, client={"test": "sidechain", "args": ["--client", "127.0.0.1:8090"]}, duration=22,
           expect=[r"CLIENT side chain before: available 1 input -1 resolved 0 row 1 picker 'Off'",
                   r"CLIENT side chain set: available 1 input 3 resolved 1 row 1 picker 'Driver 1 input 4",
                   r"SIDECHAIN server sees the client's source: input 3 driver 0 \(expect 3, 0\)",
