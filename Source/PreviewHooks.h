@@ -899,6 +899,7 @@ struct PreviewHooks
             juce::Timer::callAfterDelay (3000, [&m] { m.showDevices(); });
         }
         if (open == "sidechain") sidechainTest (m);
+        if (open == "bypassfade") bypassFadeTest (m);
         if (open == "bigblock")
         {
             // A block larger than the rack buffer must not resize (allocate in) it
@@ -2119,6 +2120,68 @@ struct PreviewHooks
 
     // A plugin's side chain input is fed from a driver input channel (SidechainProbe outputs
     // its main input plus its side chain, so what reached the bus shows in the output)
+    // Bypassing a rack must not click (#59): the output moves between "with plugins" and "dry" over a
+    // few ms, not in one sample. Steady input, so any big step between two samples is the switch.
+    static void bypassFadeTest (MainComponent& m)
+    {
+        auto& e = m.engine;
+        testSignal.reset();
+        m.closeAllEditors();
+        e.clearAll();
+
+        juce::PluginDescription gain;
+        for (auto& d : e.getKnownPlugins().getTypes())
+            if (d.name == "GainPlugin") gain = d;
+
+        RackConfig c;
+        c.name = "Fade"; c.input[0] = 0; c.output[0] = 0;
+        const int rack = e.addRack (c);
+        juce::String err;
+        e.addPlugin (rack, gain, err);
+
+        for (const int bs : { 480, 64 })
+        {
+            e.setRackBypassed (rack, false);
+            e.previewPrepare (48000.0, bs);
+            juce::AudioBuffer<float> in (16, bs), out (16, bs);
+            in.clear();
+            for (int i = 0; i < bs; ++i) in.setSample (0, i, 0.5f);
+
+            float last = 0.0f;
+            auto run = [&] (int blocks, float& biggestStep)
+            {
+                for (int b = 0; b < blocks; ++b)
+                {
+                    e.previewProcess (in, out);
+                    for (int i = 0; i < bs; ++i)
+                    {
+                        biggestStep = juce::jmax (biggestStep, std::abs (out.getSample (0, i) - last));
+                        last = out.getSample (0, i);
+                    }
+                }
+            };
+
+            float ignore = 0.0f;
+            run (200, ignore);
+            const float wet = last;
+
+            float stepIn = 0.0f, stepOut = 0.0f;
+            e.setRackBypassed (rack, true);
+            run (20, stepIn);
+            const float dryLevel = last;
+            e.setRackBypassed (rack, false);
+            run (20, stepOut);
+            const float back = last;
+
+            const float jump = std::abs (wet - dryLevel);
+            std::cerr << "BYPASSFADE block " << bs << ": wet " << juce::String (wet, 3) << " dry " << juce::String (dryLevel, 3)
+                      << " (expect different: " << (jump > 0.05f) << ")"
+                      << ", step on bypass " << (stepIn < jump * 0.1f) << " on un-bypass " << (stepOut < jump * 0.1f) << " (expect 1, 1)"
+                      << ", ends dry " << (std::abs (dryLevel - 0.5f) < 0.001f) << " back to wet " << (std::abs (back - wet) < 0.001f)
+                      << " (expect 1, 1)" << std::endl;
+        }
+    }
+
     static void sidechainTest (MainComponent& m)
     {
         auto& e = m.engine;
