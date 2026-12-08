@@ -115,7 +115,7 @@ void Isolation::requestLayout (juce::AudioPluginInstance& plugin, int ins, int o
 {
     if (auto* isolated = dynamic_cast<IsolatedPlugin*> (&plugin))
     {
-        isolated->requestLayout (ins, outs);
+        isolated->requestLayout (ins, outs, sidechain);
         return;
     }
 
@@ -134,15 +134,19 @@ void Isolation::requestLayout (juce::AudioPluginInstance& plugin, int ins, int o
     };
 
     // The side chain gets what the plugin asks for (its default), else mono, else stereo; if it
-    // refuses all of them the plugin runs without one
+    // refuses all of them the plugin runs without one. A plugin whose side chain can't be switched
+    // off keeps it on without a source (the rack feeds it silence) rather than stay in a layout it refuses
+    const bool hasBus = plugin.getBusCount (true) > 1;
     juce::Array<juce::AudioChannelSet> scs;
-    if (sidechain && plugin.getBusCount (true) > 1)
+    auto addOn = [&]
     {
         scs.add (plugin.getBus (true, 1)->getDefaultLayout());
         scs.add (juce::AudioChannelSet::mono());
         scs.add (juce::AudioChannelSet::stereo());
-    }
+    };
+    if (sidechain && hasBus) addOn();
     scs.add (juce::AudioChannelSet::disabled());
+    if (! sidechain && hasBus) addOn();
 
     for (auto& sc : scs)
     {
@@ -651,7 +655,8 @@ void IsolatedPlugin::endViews (const juce::String& why)
 //==============================================================================
 IsolatedPlugin::IsolatedPlugin (const juce::PluginDescription& d)
     : juce::AudioPluginInstance (BusesProperties().withInput ("Input", juce::AudioChannelSet::stereo(), true)
-                                                  .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
+                                                  .withOutput ("Output", juce::AudioChannelSet::stereo(), true)
+                                                  .withInput ("Sidechain", juce::AudioChannelSet::stereo(), false)),
       description (d)
 {
 }
@@ -797,6 +802,7 @@ void IsolatedPlugin::applyLoadReply (const juce::MemoryBlock& reply)
     const int ins = in.readInt(), outs = in.readInt();
     pluginAcceptsMidi = in.readBool();
     pluginProducesMidi = in.readBool();
+    pluginHasSidechain = in.readBool();
     setLatencySamples (in.readInt());
     const int numParams = in.readInt();
     const bool firstLoad = params.isEmpty();
@@ -827,10 +833,7 @@ void IsolatedPlugin::applyLoadReply (const juce::MemoryBlock& reply)
     {
         wantedIns = juce::jlimit (1, 2, ins);
         wantedOuts = juce::jlimit (1, 2, outs);
-        BusesLayout l;
-        l.inputBuses.add (setFor (wantedIns));
-        l.outputBuses.add (setFor (wantedOuts));
-        setBusesLayout (l);
+        setHostLayout (wantedIns, wantedOuts, 0);
     }
 }
 
@@ -891,7 +894,7 @@ void IsolatedPlugin::restart (const juce::String& reason)
         state = lastState;
         usedStateGeneration = hasState ? stateGeneration : -1;
     }
-    usedIns = wantedIns; usedOuts = wantedOuts;
+    usedIns = wantedIns; usedOuts = wantedOuts; usedSidechain = wantedSidechain;
     usedPrepared = wantPrepared; usedRate = preparedRate; usedBlock = preparedBlock;
     restarting = true;
 
@@ -911,6 +914,7 @@ void IsolatedPlugin::restart (const juce::String& reason)
             juce::MemoryOutputStream layout;
             layout.writeInt (usedIns);
             layout.writeInt (usedOuts);
+            layout.writeBool (usedSidechain);
             juce::MemoryBlock reply;
             request (msgLayout, layout.getMemoryBlock(), reply, 10000);
 
@@ -987,8 +991,8 @@ void IsolatedPlugin::finishRestart (bool ok, const juce::String& error, const ju
             params[i]->setValueNotifyingHost (valuesBeforeRestart[(size_t) i]);
 
     // Catch up with anything that changed while the helper was loading
-    if (wantedIns != usedIns || wantedOuts != usedOuts)
-        requestLayout (wantedIns, wantedOuts);
+    if (wantedIns != usedIns || wantedOuts != usedOuts || wantedSidechain != usedSidechain)
+        requestLayout (wantedIns, wantedOuts, wantedSidechain);
 
     {
         bool newer;
@@ -1202,35 +1206,45 @@ void IsolatedPlugin::timerCallback()
 }
 
 //==============================================================================
-void IsolatedPlugin::requestLayout (int ins, int outs)
+void IsolatedPlugin::setHostLayout (int ins, int outs, int sidechainChannels)
+{
+    BusesLayout l;
+    l.inputBuses.add (setFor (ins));
+    l.inputBuses.add (sidechainChannels == 0 ? juce::AudioChannelSet::disabled() : setFor (sidechainChannels));
+    l.outputBuses.add (setFor (outs));
+    setBusesLayout (l);
+}
+
+void IsolatedPlugin::requestLayout (int ins, int outs, bool sidechain)
 {
     wantedIns = juce::jlimit (1, 2, ins);
     wantedOuts = juce::jlimit (1, 2, outs);
+    wantedSidechain = sidechain;
 
     juce::MemoryOutputStream o;
     o.writeInt (wantedIns);
     o.writeInt (wantedOuts);
+    o.writeBool (wantedSidechain);
 
     juce::MemoryBlock reply;
-    int gotIns = wantedIns, gotOuts = wantedOuts;
+    int gotIns = wantedIns, gotOuts = wantedOuts, gotSc = 0;
 
     if (request (msgLayout, o.getMemoryBlock(), reply, 10000))
     {
         juce::MemoryInputStream in (reply, false);
         gotIns = juce::jlimit (1, 2, in.readInt());
         gotOuts = juce::jlimit (1, 2, in.readInt());
+        gotSc = juce::jlimit (0, 2, in.readInt());
     }
 
-    BusesLayout l;
-    l.inputBuses.add (setFor (gotIns));
-    l.outputBuses.add (setFor (gotOuts));
-    setBusesLayout (l);
+    setHostLayout (gotIns, gotOuts, gotSc);
 }
 
 bool IsolatedPlugin::isBusesLayoutSupported (const BusesLayout& l) const
 {
     auto ok = [] (const juce::AudioChannelSet& s) { return s == juce::AudioChannelSet::mono() || s == juce::AudioChannelSet::stereo(); };
-    return ok (l.getMainInputChannelSet()) && ok (l.getMainOutputChannelSet());
+    return ok (l.getMainInputChannelSet()) && ok (l.getMainOutputChannelSet())
+           && (l.inputBuses.size() < 2 || l.inputBuses[1].isDisabled() || ok (l.inputBuses[1]));
 }
 
 void IsolatedPlugin::prepareToPlay (double sampleRate, int samplesPerBlock)
@@ -1482,12 +1496,15 @@ private:
             case msgLayout:
             {
                 const int ins = in.readInt(), outs = in.readInt();
+                const bool sidechain = in.readBool();
                 if (plugin != nullptr)
                 {
                     const juce::ScopedLock sl (processLock);
-                    Isolation::requestLayout (*plugin, ins, outs);
+                    Isolation::requestLayout (*plugin, ins, outs, sidechain);
                     out.writeInt (plugin->getMainBusNumInputChannels());
                     out.writeInt (plugin->getMainBusNumOutputChannels());
+                    const bool scOn = plugin->getBusCount (true) > 1 && plugin->getBus (true, 1)->isEnabled();
+                    out.writeInt (scOn ? plugin->getBus (true, 1)->getNumberOfChannels() : 0);
                 }
                 reply (id, out.getMemoryBlock());
                 break;
@@ -1634,6 +1651,7 @@ private:
         out.writeInt (plugin->getMainBusNumOutputChannels());
         out.writeBool (plugin->acceptsMidi());
         out.writeBool (plugin->producesMidi());
+        out.writeBool (plugin->getBusCount (true) > 1);
         out.writeInt (lastLatency);
 
         const auto& ps = plugin->getParameters();
