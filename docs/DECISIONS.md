@@ -82,3 +82,12 @@ macOS may ask again (Local Network, Screen Recording) after updates.
 
 ## Versions stay 0.x
 Until the owner decides it's 1.0.
+
+## Changing the buffer size interrupts that driver's audio
+LiveRack closes and reopens the audio device (JUCE's `setAudioDeviceSetup`), and
+every plugin on it is released and prepared again for the new block size. The
+output is silent for that time. **Why not hide it:** the device itself is down,
+so no fade can be played, and plugins need the new block size. Preparing them
+once with a big block size to skip that would change how some plugins behave on
+a live rig. **Cost:** a short gap and one counted dropout when the buffer is
+changed; the guide says to do it outside a service (#58).
