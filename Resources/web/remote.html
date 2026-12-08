@@ -285,7 +285,6 @@ function renderSidechain(v) {
   b.textContent = 'Side chain  ' + text;
   b.classList.toggle('set', set);
   b.classList.toggle('warn', set && (!sc.available || !sc.resolved));
-  b.disabled = !sc.available;
 }
 $('scBtn').addEventListener('click', () => {
   if (!view || !state) return;
@@ -293,7 +292,7 @@ $('scBtn').addEventListener('click', () => {
   if (!sc || !rack) return;
   const drv = (state.drivers || [])[rack.driver] || { ins: [], numIns: 0 };
   let h = `<div class="mitem" data-sc="-1"><span class="ck">${sc.input < 0 ? '\u2713' : ''}</span><span style="flex:1">Off</span></div>`;
-  for (let i = 0; i < (drv.numIns || 0); i++) {
+  for (let i = 0; sc.available && i < (drv.numIns || 0); i++) {
     const nm = drv.ins && drv.ins[i] && drv.ins[i] !== String(i + 1) ? '  ' + esc(drv.ins[i]) : '';
     h += `<div class="mitem" data-sc="${i}"><span class="ck">${sc.input === i && sc.driver === rack.driver ? '\u2713' : ''}</span><span style="flex:1">Input ${i + 1}${nm}</span></div>`;
   }

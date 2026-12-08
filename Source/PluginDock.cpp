@@ -355,7 +355,8 @@ void PluginDock::updateSidechain()
     sidechainClear.setEnabled (connected && sc.input >= 0);
     sidechainPicker.setVisible (shown);
     sidechainClear.setVisible (shown);
-    sidechainPicker.setAlpha (engine.getSlot (rack, slot).bypassed || (rack >= 0 && engine.isRackBypassed (rack)) ? 0.6f : 1.0f);
+    if (shown)
+        sidechainPicker.setAlpha (engine.getSlot (rack, slot).bypassed || engine.isRackBypassed (rack) ? 0.6f : 1.0f);
 
     sidechainShown = shown;
 }
