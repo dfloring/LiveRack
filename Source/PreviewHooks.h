@@ -914,16 +914,27 @@ struct PreviewHooks
             juce::String err;
             m.engine.addPlugin (rack, probe, err);
             m.refreshAll();
-            juce::Timer::callAfterDelay (13000, [&m]
+            // The Client connects at an unknown moment, so watch for the source to appear and then clear
+            struct Watch
             {
-                const auto sc = m.engine.getSlotSidechain (0, 0);
-                std::cerr << "SIDECHAIN server after the client: input " << sc.input << " (expect -1)" << std::endl;
-            });
-            juce::Timer::callAfterDelay (9000, [&m]
-            {
-                const auto sc = m.engine.getSlotSidechain (0, 0);
-                std::cerr << "SIDECHAIN server sees the client's source: input " << sc.input << " driver " << sc.driver << " (expect 3, 0)" << std::endl;
-            });
+                static void poll (MainComponent& mc, bool seen, int ticks)
+                {
+                    const auto sc = mc.engine.getSlotSidechain (0, 0);
+                    if (! seen && sc.input >= 0)
+                    {
+                        std::cerr << "SIDECHAIN server sees the client's source: input " << sc.input << " driver " << sc.driver << " (expect 3, 0)" << std::endl;
+                        seen = true;
+                    }
+                    else if (seen && sc.input < 0)
+                    {
+                        std::cerr << "SIDECHAIN server after the client: input " << sc.input << " (expect -1)" << std::endl;
+                        return;
+                    }
+                    if (ticks < 400)
+                        juce::Timer::callAfterDelay (50, [&mc, seen, ticks] { poll (mc, seen, ticks + 1); });
+                }
+            };
+            Watch::poll (m, false, 0);
         }
         if (open == "bigblock")
         {
