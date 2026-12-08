@@ -899,6 +899,32 @@ struct PreviewHooks
             juce::Timer::callAfterDelay (3000, [&m] { m.showDevices(); });
         }
         if (open == "sidechain") sidechainTest (m);
+        if (open == "sidechainclient")
+        {
+            // One rack with a side chain plugin, for a Client to set the source on
+            testSignal.reset();
+            m.closeAllEditors();
+            m.engine.clearAll();
+            juce::PluginDescription probe;
+            for (auto& d : m.engine.getKnownPlugins().getTypes())
+                if (d.name == "SidechainProbe") probe = d;
+            RackConfig a;
+            a.name = "Snare Top"; a.input[0] = 0; a.output[0] = 0;
+            const int rack = m.engine.addRack (a);
+            juce::String err;
+            m.engine.addPlugin (rack, probe, err);
+            m.refreshAll();
+            juce::Timer::callAfterDelay (13000, [&m]
+            {
+                const auto sc = m.engine.getSlotSidechain (0, 0);
+                std::cerr << "SIDECHAIN server after the client: input " << sc.input << " (expect -1)" << std::endl;
+            });
+            juce::Timer::callAfterDelay (9000, [&m]
+            {
+                const auto sc = m.engine.getSlotSidechain (0, 0);
+                std::cerr << "SIDECHAIN server sees the client's source: input " << sc.input << " driver " << sc.driver << " (expect 3, 0)" << std::endl;
+            });
+        }
         if (open == "bigblock")
         {
             // A block larger than the rack buffer must not resize (allocate in) it
@@ -2281,6 +2307,11 @@ struct PreviewHooks
         if (auto* p = dynamic_cast<IsolatedPlugin*> (e.getPlugin (rackI, 0)))
         {
             p->crashHelper();
+            // A layout request the helper can't answer must leave the wanted side chain bus on
+            juce::Thread::sleep (500);
+            p->requestLayout (1, 1, true);
+            auto* scBus = p->getBus (true, 1);
+            sidechainSay ("isolated, layout request with the helper down: side chain bus on " + juce::String ((int) (scBus != nullptr && scBus->isEnabled())) + " (expect 1)");
             juce::Timer::callAfterDelay (6000, [&m, rackI]
             {
                 auto& en = m.engine;
