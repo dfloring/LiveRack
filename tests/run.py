@@ -54,12 +54,13 @@ class Proc:
 
 class Scenario:
     def __init__(self, name, description, server=None, client=None, helpers=(), duration=12, expect=(), optional=(),
-                 actions=(), plugins_in_home=False, home_files=None):
+                 actions=(), plugins_in_home=False, home_files=None, done=None):
         self.name, self.description = name, description
         self.server = server          # dict: open mode + extra env, or None
         self.client = client          # dict: test name + args, or None
         self.helpers = helpers        # (delay s, ["cmd", ...]) run alongside
-        self.duration = duration
+        self.duration = duration      # the most it may run
+        self.done = done              # regex: stop early once the server log has it (instead of waiting a fixed time)
         self.expect = expect          # regexes that must appear
         self.optional = optional      # regexes that should appear (warn only: network-dependent)
         self.actions = actions        # (at s, "stop-server" | "start-server")
@@ -130,7 +131,8 @@ def scenarios():
                   r"ISOALL mixed reopen: slots (\d+) of \1, slot 0 isolated 0, slot 1 isolated 1, switch 1 \(expect same count, 0, 1, 1\)",
                   r"ISOALL after the crash: app alive 1, plugin restarts [1-9]\d* .*audio kept flowing 1 \(expect 1\)"]),
         S("isolate-watchdog", "A plugin whose helper keeps crashing is bypassed automatically",
-          server={"open": "isowatchdog"}, duration=40,
+          server={"open": "isowatchdog"}, duration=120,
+          done=r"ISOWATCH after \d+ crashes",
           expect=[r"ISOWATCH isolated 1 bypassed 0 \(expect 1, 0\)",
                   r"ISOWATCH after one crash: bypassed 0 \(expect 0\)",
                   r"ISOWATCH after [4-9] crashes: bypassed 1 status 'Stopped after repeated crashes.*\(expect bypassed 1\)"]),
@@ -206,7 +208,7 @@ def scenarios():
                   r"LIVE second client hello true poll racks 7"],
           optional=[r'LIVE beacon \{"liverack":1']),
         S("ipad-page", "The iPad / web remote page in a headless browser",
-          server={"open": "demo"}, duration=25,
+          server={"open": "demo"}, duration=70, done=r"WEB errors:",
           helpers=[(7.0, [sys.executable, os.path.join(HERE, "ipad_page.py")])],
           expect=[r"WEB live socket open: True strips: 7", r"WEB bypass via live: True button: BYPASSED",
                   r"WEB view over live: DemoCompressor params 3 plugin window shown: gui show",
@@ -387,6 +389,8 @@ def run_scenario(s, app, plugins, gain):
             if p.crashed() and p not in crashed:
                 crashed.append(p)
                 print(f"  CRASH: {p.name} ({p.p.returncode})", flush=True)
+        if s.done and re.search(s.done, "\n".join(p.text() for p in procs + helpers)):
+            break
         time.sleep(0.2)
 
     for p in procs + helpers:

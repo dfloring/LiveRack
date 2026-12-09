@@ -10,6 +10,7 @@ once it has proven itself (Actions > Promote to stable). Services run stable.
 ## Unreleased
 
 - Bypassing or un-bypassing a rack no longer clicks: the sound now moves between the plugins and the plain input over 5 ms instead of switching in one sample. A plugin that was off now also starts from silence in its delay, not old audio. Found by reading the code: the switch was instant, which a steady tone shows as a click. If you still hear a drop, it is probably the audio device, which the Server check points at (#59).
+- How LiveRack is tested changed (nothing in the app): the `ipad-page` and `isolate-watchdog` tests sometimes failed on a slow CI machine because they waited a fixed time. They now wait for what they need, and stop as soon as they have it (#86).
 
 ## 0.32.0 (2026-12-08)
 

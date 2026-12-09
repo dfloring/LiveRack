@@ -1476,7 +1476,7 @@ struct PreviewHooks
                         auto* p = dynamic_cast<IsolatedPlugin*> (m.engine.getPlugin (0, 1));
                         ++ticks;
 
-                        if (m.engine.isSlotBypassed (0, 1) || ticks > 90)
+                        if (m.engine.isSlotBypassed (0, 1) || ticks > 330)
                         {
                             std::cerr << "ISOWATCH after " << crashes << " crashes: bypassed " << m.engine.isSlotBypassed (0, 1)
                                       << " status '" << (p != nullptr ? p->getStatusText() : juce::String()) << "' (expect bypassed 1)" << std::endl;
