@@ -10,15 +10,14 @@ once it has proven itself (Actions > Promote to stable). Services run stable.
 ## Unreleased
 
 - Side chain source, in the plugin panel (#55): a plugin with a side chain input (like InPhase Live) gets a "Side chain" row under the plugin tabs. Pick one of the rack's driver inputs from the menu, or Off. It shows on LiveRack Client and on the iPad too (a button under the plugin's title), and it is saved with the show as before. Plugin tabs get an "SC" mark: amber until a source is set. Changing the source from Off to an input, or back, briefly interrupts that rack's audio. There is no level meter for the reference yet. Also fixed: if a plugin's helper process didn't answer a layout change, the side chain could be left switched off while a source was set.
-- Behind the scenes (nothing to see yet): the side chain input now also works for plugins running in their own process, and survives the plugin's helper restarting after a crash. A new test plugin whose side chain can't be switched off checks that a plugin with no source set gets silence, not input 1 (and a plugin like that is now left with its side chain on instead of in a layout it refuses). The screen to pick the source and the Client come next (#55).
+
+## 0.32.0 (2026-12-08)
+
 - Console links: each channel row now shows the name the console gives it ("1  Kick", "MIX 1  Vocal Bus"), on Native and LiveRack Client. LiveRack asks a Yamaha or X32 console for the names when it connects, and the grid follows when you rename a channel on the console. A channel with no name shows just its number. DM7 names use the same request as the CL/QL and haven't been seen on a real DM7 yet (#53).
-
-- How LiveRack is tested changed (nothing in the app): the `reconfig` test sometimes crashed the test server because the test's fake audio thread walked the driver list while the test added and removed drivers. In the real app each driver's audio runs on its own device thread and never walks that list, so I found no matching crash there (#67).
-
-- The Companion module is now version 0.1.1. The one in 0.31.0 still said 0.1.0, so Companion refused to import it over the old one (#73). The release steps now bump it whenever the module changes.
-
 - Console links: each rack's name now sits over its own column. In 0.31.0 every name was one column too far to the left, so the first hung over empty space and the last column had none (#70).
-- Behind the scenes (nothing to see yet): the engine can now feed a plugin's side chain input from one input channel of the rack's audio device, for plugins like Waves InPhase Live. A new test plugin proves it. Plugins in their own process, the Client and the screen to pick the source come next (#55).
+- The Companion module is now version 0.1.1. The one in 0.31.0 still said 0.1.0, so Companion refused to import it over the old one (#73). The release steps now bump it whenever the module changes.
+- Behind the scenes (nothing to see yet): side chain input for plugins like Waves InPhase Live. The engine can feed a plugin's side chain from one input channel of the rack's audio device, and this also works for plugins running in their own process, including after the plugin's helper restarts. A plugin with no source set gets silence, not input 1. The screen to pick the source, and the Client, come next (#55).
+- How LiveRack is tested changed (nothing in the app): the `reconfig` test sometimes crashed the test server (#67).
 
 ## 0.31.0 (2026-11-21)
 
