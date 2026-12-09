@@ -9,6 +9,8 @@ once it has proven itself (Actions > Promote to stable). Services run stable.
 
 ## Unreleased
 
+- Bypassing or un-bypassing a rack no longer clicks: the sound now moves between the plugins and the plain input over 5 ms instead of switching in one sample. A plugin that was off now also starts from silence in its delay, not old audio. Found by reading the code: the switch was instant, which a steady tone shows as a click. If you still hear a drop, it is probably the audio device, which the Server check points at (#59).
+
 ## 0.32.0 (2026-12-08)
 
 - Console links: each channel row now shows the name the console gives it ("1  Kick", "MIX 1  Vocal Bus"), on Native and LiveRack Client. LiveRack asks a Yamaha or X32 console for the names when it connects, and the grid follows when you rename a channel on the console. A channel with no name shows just its number. DM7 names use the same request as the CL/QL and haven't been seen on a real DM7 yet (#53).

@@ -144,8 +144,17 @@ struct RackEngine::Rack
     std::atomic<int> padSamples { 0 };      // while running
     std::atomic<int> bypassDelay { 0 };     // while bypassed: the whole group latency
     static constexpr int delaySize = 1 << 17; // ~2.7 s at 48 kHz
-    juce::AudioBuffer<float> delay { 2, delaySize };
-    int delayWrite = 0;
+    struct DelayLine
+    {
+        juce::AudioBuffer<float> data { 2, delaySize };
+        int write = 0;
+    };
+    DelayLine delay, dryDelay;              // the plugins' output, and the input while bypassed (only one runs, except in a fade)
+
+    // Bypass crossfade (audio thread only): 1 = all plugins, 0 = all dry. Switching in one block clicks.
+    float wetGain = 1.0f;
+    bool wetLive = true, dryLive = false;   // which path ran in the last block (a path that wasn't has stale delay history)
+    juce::AudioBuffer<float> dry { 2, 512 };
 
     double sampleRate = 48000.0;
     int blockSize = 64;
@@ -203,9 +212,14 @@ struct RackEngine::Rack
 
         rebuildConnections();
 
-        buffer.setSize (juce::jmax (ch, graphIn), juce::jmax (bs, 512)); // the only allocation; the audio callback never resizes it
-        delay.clear();
-        delayWrite = 0;
+        buffer.setSize (juce::jmax (ch, graphIn), juce::jmax (bs, 512)); // the only allocations; the audio callback never resizes them
+        dry.setSize (juce::jmax (1, ch), buffer.getNumSamples());
+        delay.data.clear();
+        dryDelay.data.clear();
+        delay.write = dryDelay.write = 0;
+        wetGain = bypassed.load() ? 0.0f : 1.0f;
+        wetLive = wetGain > 0.0f;
+        dryLive = wetGain < 1.0f;
 
         if (prepare)
         {
@@ -283,27 +297,96 @@ struct RackEngine::Rack
         }
     }
 
-    // Audio thread
-    void applyDelay (int numSamples, int amount)
+    // Audio thread. Delays `buf` by `amount` samples through `line`.
+    void applyDelay (juce::AudioBuffer<float>& buf, DelayLine& line, int numSamples, int amount)
     {
         const int ch = config.numOutputs();
         amount = juce::jlimit (0, delaySize - 1, amount);
 
         for (int c = 0; c < ch; ++c)
         {
-            auto* data = buffer.getWritePointer (c);
-            auto* line = delay.getWritePointer (c);
-            int w = delayWrite;
+            auto* data = buf.getWritePointer (c);
+            auto* hist = line.data.getWritePointer (c);
+            int w = line.write;
 
             for (int i = 0; i < numSamples; ++i)
             {
-                line[w] = data[i];
-                data[i] = line[(w - amount) & (delaySize - 1)];
+                hist[w] = data[i];
+                data[i] = hist[(w - amount) & (delaySize - 1)];
                 w = (w + 1) & (delaySize - 1);
             }
         }
 
-        delayWrite = (delayWrite + numSamples) & (delaySize - 1);
+        line.write = (line.write + numSamples) & (delaySize - 1);
+    }
+
+    // Audio thread. A path that wasn't running has old audio in its delay history: silence the part
+    // that is about to be read, so it doesn't play back.
+    void startPath (DelayLine& line, int amount)
+    {
+        amount = juce::jlimit (0, delaySize - 1, amount);
+
+        for (int c = 0; c < line.data.getNumChannels(); ++c)
+            for (int i = 1; i <= amount; ++i)
+                line.data.setSample (c, (line.write - i) & (delaySize - 1), 0.0f);
+    }
+
+    // Audio thread: the rack's block in `block` (its inputs) becomes its output. The rack is either
+    // running its plugins or bypassed; a change fades between the two over a few ms.
+    void process (juce::AudioBuffer<float>& block, int numSamples, double blockTicks)
+    {
+        const int ch = config.numOutputs();
+        const float target = bypassed.load() ? 0.0f : 1.0f;
+        const bool fading = wetGain != target;
+        const bool needWet = target > 0.0f || wetGain > 0.0f, needDry = target < 1.0f || wetGain < 1.0f;
+        const int pad = padSamples.load(), whenBypassed = bypassDelay.load();
+
+        if (needDry)
+        {
+            if (! dryLive) startPath (dryDelay, whenBypassed);
+            if (fading || wetGain == 0.0f)
+                for (int c = 0; c < ch; ++c)
+                    dry.copyFrom (c, 0, block, c, 0, numSamples);   // taken before the plugins change the block
+        }
+
+        if (needWet)
+        {
+            if (! wetLive) startPath (delay, pad);
+            midi.clear();
+            clock.blockTicks = blockTicks;
+            clock.last = juce::Time::getHighResolutionTicks();
+            graph.processBlock (block, midi);
+            applyDelay (block, delay, numSamples, pad);
+        }
+
+        if (needDry)
+        {
+            applyDelay (dry, dryDelay, numSamples, whenBypassed);
+
+            if (! needWet)
+                for (int c = 0; c < ch; ++c)
+                    block.copyFrom (c, 0, dry, c, 0, numSamples);
+        }
+
+        if (fading)
+        {
+            // 5 ms from one to the other; a change part-way turns back from where it is
+            const float step = (float) (1000.0 / juce::jmax (1.0, sampleRate * 5.0));
+            float g = wetGain;
+
+            for (int i = 0; i < numSamples; ++i)
+            {
+                g = target > g ? juce::jmin (target, g + step) : juce::jmax (target, g - step);
+
+                for (int c = 0; c < ch; ++c)
+                    block.setSample (c, i, g * block.getSample (c, i) + (1.0f - g) * dry.getSample (c, i));
+            }
+
+            wetGain = g;
+        }
+
+        wetLive = needWet;
+        dryLive = needDry;
     }
 };
 
@@ -593,18 +676,7 @@ struct RackEngine::Driver : public juce::AudioIODeviceCallback,
             storePeak (r.peaks[0][c], block.getMagnitude (c, 0, numSamples));
         }
 
-        if (! r.bypassed.load())
-        {
-            r.midi.clear();
-            r.clock.blockTicks = blockTicks;
-            r.clock.last = juce::Time::getHighResolutionTicks();
-            r.graph.processBlock (block, r.midi);
-            r.applyDelay (numSamples, r.padSamples.load());
-        }
-        else
-        {
-            r.applyDelay (numSamples, r.bypassDelay.load());
-        }
+        r.process (block, numSamples, blockTicks);
 
        #if LIVERACK_PREVIEW_HOOKS
         // Tests: pretend each rack has heavy plugins
