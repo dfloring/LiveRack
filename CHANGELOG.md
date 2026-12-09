@@ -10,6 +10,7 @@ once it has proven itself (Actions > Promote to stable). Services run stable.
 ## Unreleased
 
 - Side chain source, in the plugin panel (#55): a plugin with a side chain input (like InPhase Live) gets a "Side chain" row under the plugin tabs. Pick one of the rack's driver inputs from the menu, or Off. It shows on LiveRack Client and on the iPad too (a button under the plugin's title), and it is saved with the show as before. Plugin tabs get an "SC" mark: amber until a source is set. Changing the source from Off to an input, or back, briefly interrupts that rack's audio. There is no level meter for the reference yet. Also fixed: if a plugin's helper process didn't answer a layout change, the side chain could be left switched off while a source was set.
+- Bypassing or un-bypassing a rack no longer clicks: the sound now moves between the plugins and the plain input over 5 ms instead of switching in one sample. A plugin that was off now also starts from silence in its delay, not old audio. Found by reading the code: the switch was instant, which a steady tone shows as a click. If you still hear a drop, it is probably the audio device, which the Server check points at (#59).
 
 ## 0.32.0 (2026-12-08)
 
