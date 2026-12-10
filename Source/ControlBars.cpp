@@ -351,7 +351,17 @@ void UserKeysBar::load()
 }
 
 //==============================================================================
-PageTabs::PageTabs (LiveConnection& e) : engine (e) {}
+PageTabs::PageTabs (LiveConnection& e) : engine (e)
+{
+    nameRacksButton.setTooltip ("Rename the racks shown, one name per line");
+    nameRacksButton.onClick = [this] { if (onNameRacks != nullptr) onNameRacks(); };
+    addAndMakeVisible (nameRacksButton);
+}
+
+void PageTabs::resized()
+{
+    nameRacksButton.setBounds (getLocalBounds().reduced (0, 3).removeFromRight (130));
+}
 
 std::vector<juce::Rectangle<int>> PageTabs::layoutTabs() const
 {
@@ -378,6 +388,7 @@ void PageTabs::paint (juce::Graphics& g)
     const auto tabs = layoutTabs();
     const auto pages = engine.getPages();
     const int current = engine.getCurrentPage();
+    nameRacksButton.setEnabled (! engine.getVisibleRacks().empty());
 
     for (int i = 0; i < (int) tabs.size(); ++i)
     {

@@ -45,6 +45,7 @@ public:
     void refresh();
     void updateMeters();
     void scrollToRack (int rack);
+    void startRename (int rack);   // open the name editor on a rack
     float getMaxGainReduction (int rack) const;
     float getOutputLevel (int rack) const;      // 0..1 on the meter's scale
     float getInputLevel (int rack) const;       // 0..1 on the meter's scale
@@ -53,6 +54,8 @@ public:
     float getLevel (int rack, bool output) const;
    #if LIVERACK_PREVIEW_HOOKS
     void previewMenu (int which, int rack);
+    int previewEditingRack() const;                          // the rack whose name is open, or -1
+    void previewRenameKey (const juce::String& text, int key);
    #endif // dB shown on the rack's plugins (60 = muted)
     juce::Rectangle<int> getSlotScreenBounds (int rack, int slot) const;
     juce::Rectangle<int> getAddRowScreenBounds (int rack) const;

@@ -42,6 +42,17 @@ namespace AddRacks
         return out;
     }
 
+    // "Name racks...": line i is the new name of rack i. A blank line, or no line, leaves
+    // that name unchanged (an empty string here). Lines past the racks are ignored.
+    inline juce::StringArray renames (const juce::String& text, int numRacks)
+    {
+        auto lines = juce::StringArray::fromLines (text);
+        juce::StringArray out;
+        for (int i = 0; i < numRacks; ++i)
+            out.add (i < lines.size() ? lines[i].trim().substring (0, maxNameLength) : juce::String());
+        return out;
+    }
+
     // First free channel on driver 1: after the last channel any rack there uses.
     // Works on RackEngine and LiveConnection (both have these two reads).
     template <typename Source>
