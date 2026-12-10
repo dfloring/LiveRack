@@ -27,6 +27,8 @@ public:
     int getStereoPoint (int rack) override;
     double getRackTotalLatencyMs (int rack) override;
     double getGroupLatencyMs (int group) override;
+    double getRackOwnLatencyMs (int rack) override;
+    juce::String getLatencyGroupName (int group) override;
     int getNumDrivers() override;
     LiveDriver getDriver (int driver) override;
     void setRackRouting (int rack, int driver, const int inputs[2], const int outputs[2]) override;
@@ -87,6 +89,7 @@ public:
     void setRackBypassed (int rack, bool) override;
     void setRackRecallSafe (int rack, bool) override;
     void setRackLatencyGroup (int rack, int group) override;
+    void setLatencyGroupName (int group, const juce::String&) override;
     void setRackConsoleLinks (int rack, int console, int channel, int channel2) override;
     void setRackColour (int rack, int colourIndex) override;
     void setRackName (int rack, const juce::String&) override;

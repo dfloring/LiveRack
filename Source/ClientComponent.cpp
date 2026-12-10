@@ -882,6 +882,7 @@ ClientComponent::ClientView::ClientView (ClientComponent& o, const juce::String&
     strips.onOpenSlot  = [this] (int r, int s) { select (r, s); setView (View::rack); };
     strips.onAddRack   = [this] { selectNewRack = true; send (makeCmd ("addRack")); };
     strips.onOpenRouting = [this] (int r) { select (r, -1); setView (View::routing); };
+    strips.onEditGroups  = [this] (int r) { select (r, -1); setView (View::routing); if (routingScreen != nullptr) routingScreen->showTab (2); };
     strips.onEditConsoleChannel = [this] (int r) { showRackDialog (r); };
     strips.onFormatChange = [this] (int r, const RackConfig& c) { changeFormat (r, c); };
     strips.onSlotDropped = [this] (int fr, int fs, int tr, int ti, bool copy)
@@ -1677,7 +1678,7 @@ void ClientComponent::ClientView::showRackMenu (int rack)
     juce::PopupMenu groups;
     groups.addItem (200, "None", true, cfg.latencyGroup == 0);
     for (int g = 1; g <= 8; ++g)
-        groups.addColouredItem (200 + g, "Group " + RackConfig::groupName (g), Theme::groupColour (g), true, cfg.latencyGroup == g);
+        groups.addColouredItem (200 + g, live.groupLabel (g), Theme::groupColour (g), true, cfg.latencyGroup == g);
     m.addSubMenu ("Latency group", groups);
 
     juce::PopupMenu pagesMenu;

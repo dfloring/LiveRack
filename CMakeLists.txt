@@ -57,6 +57,7 @@ target_sources(LiveRack PRIVATE
     Source/MidiControl.cpp
     Source/RoutingMatrix.cpp
     Source/ConsoleLinksGrid.cpp
+    Source/LatencyGrid.cpp
     Source/RoutingScreen.cpp
     Source/SnapshotsPanel.cpp
     Source/ServerCheck.cpp

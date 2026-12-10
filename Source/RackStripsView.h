@@ -21,6 +21,7 @@ public:
     std::function<void()>                    onAddRack;
     std::function<void (int rack)>           onOpenRouting;         // click on the I/O line
     std::function<void (int rack)>           onEditConsoleChannel;  // click on "CH"
+    std::function<void (int rack)>           onEditGroups;          // "Edit all groups..." in the group menu
     std::function<void (int rack, const RackConfig&)> onFormatChange; // mono <> stereo
     // A plugin dragged in from the plugin picker (identifier string)
     std::function<void (const juce::String& pluginId, int toRack, int toIndex)> onPluginDropped;

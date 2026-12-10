@@ -732,17 +732,26 @@ public:
         m.addItem (100, "None (lowest latency)", true, current == 0);
         for (int g = 1; g <= 8; ++g)
         {
-            juce::String text = "Group " + RackConfig::groupName (g);
+            juce::String text = engine.groupLabel (g);
             const double ms = engine.getGroupLatencyMs (g);
             if (ms > 0.0)
                 text << "   (" << juce::String (ms, 2) << " ms)";
             m.addColouredItem (100 + g, text, Theme::groupColour (g), true, current == g);
         }
+        if (owner.onEditGroups != nullptr)
+        {
+            m.addSeparator();
+            m.addItem (99, "Edit all groups...");
+        }
 
         juce::Component::SafePointer<Content> safe (this);
         m.showMenuAsync (juce::PopupMenu::Options().withTargetScreenArea (localAreaToGlobal (layoutFor (r).groupBadge)), [safe, r] (int result)
         {
-            if (safe != nullptr && result >= 100)
+            if (safe == nullptr)
+                return;
+            if (result == 99 && safe->owner.onEditGroups != nullptr)
+                safe->owner.onEditGroups (r);
+            else if (result >= 100)
                 safe->engine.setRackLatencyGroup (r, result - 100);
         });
     }

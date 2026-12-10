@@ -1074,6 +1074,38 @@ double RackEngine::getGroupLatencyMs (int group) const
     return ms;
 }
 
+double RackEngine::getRackOwnLatencyMs (int index) const
+{
+    auto* r = getRack (index);
+    return r != nullptr ? 1000.0 * r->graph.getLatencySamples() / juce::jmax (1.0, r->sampleRate) : 0.0;
+}
+
+// Plain text only: no control characters, trimmed, at most 12 characters
+juce::String RackEngine::cleanGroupName (const juce::String& raw)
+{
+    juce::String s;
+    for (auto c : raw)
+        if (c >= 32 && c != 127)
+            s += c;
+    return s.trim().substring (0, maxGroupNameLength).trim();
+}
+
+void RackEngine::setLatencyGroupName (int group, const juce::String& name)
+{
+    if (! juce::isPositiveAndBelow (group - 1, 8))
+        return;
+    const auto clean = cleanGroupName (name);
+    if (clean == latencyGroupNames[group - 1])
+        return;
+    latencyGroupNames[group - 1] = clean;
+    sendChangeMessage();
+}
+
+juce::String RackEngine::getLatencyGroupName (int group) const
+{
+    return juce::isPositiveAndBelow (group - 1, 8) ? latencyGroupNames[group - 1] : juce::String();
+}
+
 //==============================================================================
 // Tempo
 void RackEngine::setBpm (double newBpm)
@@ -1980,6 +2012,10 @@ std::unique_ptr<juce::XmlElement> RackEngine::createSnapshot() const
     if (isolateAll)
         xml->setAttribute ("isolateAll", true);
 
+    for (int g = 1; g <= 8; ++g)
+        if (latencyGroupNames[g - 1].isNotEmpty())
+            xml->setAttribute ("groupName" + juce::String (g), latencyGroupNames[g - 1]);
+
     writeScope (*xml->createNewChildElement ("SCOPE"), scope);
 
     for (int rackIndex = 0; rackIndex < (int) racks.size(); ++rackIndex)
@@ -2121,6 +2157,10 @@ bool RackEngine::loadRig (const juce::XmlElement& xml, juce::String& error)
     }
 
     isolateAll = xml.getBoolAttribute ("isolateAll", false); // before plugins load, so they honour it
+
+    // An older show has no names: that clears them
+    for (int g = 1; g <= 8; ++g)
+        latencyGroupNames[g - 1] = cleanGroupName (xml.getStringAttribute ("groupName" + juce::String (g)));
 
     if (snapshotMatchesCurrentLayout (xml))
     {
