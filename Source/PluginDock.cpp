@@ -62,6 +62,12 @@ PluginDock::PluginDock (LiveConnection& c) : engine (c)
     popOutButton.onClick = [this] { if (onPopOut != nullptr) onPopOut (rack, slot); };
     removeButton.onClick = [this] { if (onRemove != nullptr) onRemove (rack, slot); };
 
+    sidechainPicker.onClick = [this] { pickSidechain(); };
+    sidechainClear.onClick = [this] { engine.setSlotSidechain (rack, slot, 0, -1); };
+    sidechainClear.setTooltip ("Clear the side chain source. Changing this briefly interrupts this rack's audio");
+    addChildComponent (sidechainPicker);
+    addChildComponent (sidechainClear);
+
     addAndMakeVisible (editorHolder);
     show (-1, -1);
 }
@@ -88,7 +94,7 @@ void PluginDock::releaseEditor()
 
 int PluginDock::getPreferredHeight() const
 {
-    const int chrome = 10 + 32 + 8 + (tabs.isEmpty() ? 0 : 36) + 10;
+    const int chrome = 10 + 32 + 8 + (tabs.isEmpty() ? 0 : 36) + (sidechainShown ? 36 : 0) + 10;
     if (remoteView != nullptr)
         return chrome + (remoteView->getNaturalSize().y > 0 ? remoteView->getNaturalSize().y : 300);
     return chrome + (editor != nullptr ? juce::jmax (editor->getHeight(), naturalSize.y) : 140);
@@ -254,6 +260,7 @@ void PluginDock::show (int newRack, int newSlot)
 
     rebuildTabs();
     updateHeader();
+    updateSidechain();
     resized();
     repaint();
 
@@ -269,14 +276,27 @@ void PluginDock::rebuildTabs()
 
     for (int s = 0; s < engine.getNumSlots (rack); ++s)
     {
-        const auto plugin = engine.getSlot (rack, s);
-        auto* tab = tabs.add (new TabButton (juce::String (s + 1) + ". " + (plugin.exists ? plugin.name : "?"), rack, s));
+        auto* tab = tabs.add (new TabButton (tabText (s, 0), rack, s));
         tab->setToggleState (s == slot, juce::dontSendNotification);
         tab->setColour (juce::TextButton::buttonOnColourId, Theme::accentDeep);
+
+        const auto sc = engine.getSlotSidechain (rack, s);   // the "SC" mark: amber until a source is set
+        if (sc.available)
+            for (auto id : { juce::TextButton::textColourOffId, juce::TextButton::textColourOnId })
+                tab->setColour (id, sc.input >= 0 ? Theme::accent : Theme::amber);
         juce::ignoreUnused (colour);
         tab->onClick = [this, s] { if (onSelectSlot != nullptr) onSelectSlot (rack, s); };
         addAndMakeVisible (tab);
     }
+}
+
+// "1. Name   12%" and, for a plugin with a side chain input, " SC"
+juce::String PluginDock::tabText (int s, int percent)
+{
+    const auto plugin = engine.getSlot (rack, s);
+    return juce::String (s + 1) + ". " + (plugin.exists ? plugin.name : "?")
+         + (engine.getSlotSidechain (rack, s).available ? " SC" : juce::String())
+         + (percent >= 1 ? "   " + juce::String (percent) + "%" : juce::String());
 }
 
 void PluginDock::updateHeader()
@@ -300,6 +320,81 @@ void PluginDock::updateHeader()
 
     for (auto* b : { &bypassButton, &popOutButton, &removeButton })
         b->setEnabled (hasPlugin);
+}
+
+// The side chain row: only while the shown plugin has a side chain input, or still has a
+// source from a show (so a stale one can be cleared)
+void PluginDock::updateSidechain()
+{
+    const auto sc = rack >= 0 && slot >= 0 && engine.getSlot (rack, slot).exists ? engine.getSlotSidechain (rack, slot) : LiveSidechain();
+    const bool shown = sc.available || sc.input >= 0;
+    const bool connected = engine.isConnected();
+
+    const auto dot = juce::String::fromUTF8 ("  \xc2\xb7  ");
+    juce::String text = "Off";
+    if (sc.input >= 0)
+    {
+        text = sc.available ? "Driver " + juce::String (sc.driver + 1) + " input " + juce::String (sc.input + 1)
+                            : "This plugin has no side chain input";
+        if (sc.available)
+        {
+            const auto names = engine.getDriver (sc.driver).inNames;
+            const auto name = juce::isPositiveAndBelow (sc.input, names.size()) ? names[sc.input] : juce::String();
+            if (name.isNotEmpty() && name != juce::String (sc.input + 1))
+                text << dot << name;
+            if (! sc.resolved)
+                text << dot << "not available";
+        }
+    }
+
+    const bool problem = sc.input >= 0 && (! sc.available || ! sc.resolved);
+    sidechainPicker.setButtonText (text);
+    sidechainPicker.setColour (juce::TextButton::textColourOffId, problem ? Theme::amber : sc.input >= 0 ? Theme::text : Theme::textDim);
+    sidechainPicker.setTooltip (problem && sc.available ? "That input is not on this rack's driver. The plugin gets silence on its side chain." : juce::String());
+    sidechainPicker.setEnabled (connected && sc.available);
+    sidechainClear.setEnabled (connected && sc.input >= 0);
+    sidechainPicker.setVisible (shown);
+    sidechainClear.setVisible (shown);
+    if (shown)
+        sidechainPicker.setAlpha (engine.getSlot (rack, slot).bypassed || engine.isRackBypassed (rack) ? 0.6f : 1.0f);
+
+    sidechainShown = shown;
+}
+
+// The rack's own driver's inputs ("Off" first), as a menu under the picker
+void PluginDock::pickSidechain()
+{
+    const auto sc = engine.getSlotSidechain (rack, slot);
+    const int driver = engine.getRackConfig (rack).driver;
+    const auto info = engine.getDriver (driver);
+    const auto cfg = engine.getRackConfig (rack);
+
+    juce::PopupMenu menu;
+    menu.addItem (1, "Off", true, sc.input < 0);
+    menu.addSeparator();
+
+    if (! info.open)
+        menu.addItem (2, "Driver not available", false);
+
+    for (int i = 0; i < info.numIns; ++i)
+    {
+        auto label = "Input " + juce::String (i + 1);
+        if (i < info.inNames.size() && info.inNames[i].isNotEmpty() && info.inNames[i] != juce::String (i + 1))
+            label << "  " << info.inNames[i];
+        if (cfg.input[0] == i || (cfg.stereo && cfg.input[1] == i))
+            label << "  (this rack's input)";
+        menu.addItem (100 + i, label, true, sc.input == i && sc.driver == driver);
+    }
+
+    juce::Component::SafePointer<PluginDock> safe (this);
+    const int r = rack, s = slot;
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (sidechainPicker).withMaximumNumColumns (1),
+                        [safe, r, s, driver] (int result)
+                        {
+                            if (safe == nullptr || result == 0 || result == 2)
+                                return;
+                            safe->engine.setSlotSidechain (r, s, driver, result == 1 ? -1 : result - 100);
+                        });
 }
 
 int PluginDock::dropIndexAt (juce::Point<int> pos) const
@@ -373,10 +468,8 @@ void PluginDock::updateMeters()
     {
         for (int s = 0; s < tabs.size() && s < engine.getNumSlots (rack); ++s)
         {
-            const auto plugin = engine.getSlot (rack, s);
             const int pc = (int) std::ceil (engine.getSlotLoad (rack, s) * 100.0f);
-            const auto text = juce::String (s + 1) + ". " + (plugin.exists ? plugin.name : "?")
-                            + (pc >= 1 ? "   " + juce::String (pc) + "%" : juce::String());
+            const auto text = tabText (s, pc);
             if (tabs[s]->getButtonText() != text)
                 tabs[s]->setButtonText (text);
         }
@@ -443,6 +536,17 @@ void PluginDock::paint (juce::Graphics& g)
         }
     }
 
+    if (sidechainShown && ! sidechainArea.isEmpty())
+    {
+        g.setColour (Theme::raised);
+        g.fillRoundedRectangle (sidechainArea.toFloat(), 6.0f);
+        g.setColour (Theme::border);
+        g.drawRoundedRectangle (sidechainArea.toFloat().reduced (0.5f), 6.0f, 1.0f);
+        g.setColour (Theme::textDim);
+        g.setFont (juce::FontOptions (Theme::fontSmall));
+        g.drawText ("Side chain", sidechainArea.withTrimmedLeft (12).withWidth (80), juce::Justification::centredLeft);
+    }
+
     if (message.isNotEmpty())
     {
         g.setColour (juce::Colours::white.withAlpha (0.5f));
@@ -484,6 +588,21 @@ void PluginDock::resized()
             tabRow.removeFromLeft (4);
         }
         area.removeFromTop (8);
+    }
+
+    if (sidechainShown)
+    {
+        sidechainArea = area.removeFromTop (28);
+        area.removeFromTop (8);
+        auto row = sidechainArea.reduced (6, 2);
+        row.removeFromLeft (84);
+        sidechainClear.setBounds (row.removeFromRight (28));
+        row.removeFromRight (6);
+        sidechainPicker.setBounds (row);
+    }
+    else
+    {
+        sidechainArea = {};
     }
 
     editorHolder.setBounds (area);

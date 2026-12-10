@@ -133,6 +133,24 @@ struct ClientPreview
             return;
         }
 
+        if (test == "sidechain")
+        {
+            // The side chain row in the plugin panel, and the source set from the Client
+            auto say = [] (const char* what, View& v)
+            {
+                const auto sc = v.live.getSlotSidechain (0, 0);
+                std::cerr << "CLIENT side chain " << what << ": available " << sc.available << " input " << sc.input
+                          << " resolved " << sc.resolved << " row " << v.dock.sidechainShown
+                          << " picker '" << v.dock.sidechainPicker.getButtonText() << "'" << std::endl;
+            };
+            at (5000, c, [say] (ClientComponent&, View& v) { v.dock.show (0, 0); say ("before", v); });
+            at (6000, c, [] (ClientComponent&, View& v) { v.live.setSlotSidechain (0, 0, 0, 3); });
+            at (8000, c, [say] (ClientComponent&, View& v) { v.dock.show (0, 0); say ("set", v); });
+            at (10000, c, [] (ClientComponent&, View& v) { v.live.setSlotSidechain (0, 0, 0, -1); });
+            at (12000, c, [say] (ClientComponent&, View& v) { v.dock.show (0, 0); say ("cleared", v); });
+            return;
+        }
+
         if (test == "clickserver")
         {
             // As a person would: wait for the server to show up, click it

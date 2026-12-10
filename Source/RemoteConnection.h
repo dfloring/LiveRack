@@ -91,6 +91,8 @@ public:
     void setRackColour (int rack, int colourIndex) override;
     void setRackName (int rack, const juce::String&) override;
     void setSlotBypassed (int rack, int slot, bool) override;
+    LiveSidechain getSlotSidechain (int rack, int slot) override;
+    void setSlotSidechain (int rack, int slot, int driver, int input) override;
     void setParameter (int rack, int slot, int index, float value) override;
     void toggleParameter (int rack, int slot, int index) override;
 

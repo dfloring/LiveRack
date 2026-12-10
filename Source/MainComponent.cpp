@@ -3472,6 +3472,18 @@ void MainComponent::addLiveState (juce::DynamicObject& r)
         for (int sl = 0; sl < engine.getNumSlots (i); ++sl)
             isolated.add (engine.isSlotIsolated (i, sl));
         o->setProperty ("isolated", isolated);
+        juce::Array<juce::var> sidechain;
+        for (int sl = 0; sl < engine.getNumSlots (i); ++sl)
+        {
+            const auto sc = engine.getSlotSidechain (i, sl);
+            auto sv = obj();
+            sv.getDynamicObject()->setProperty ("available", sc.available);
+            sv.getDynamicObject()->setProperty ("driver", sc.driver);
+            sv.getDynamicObject()->setProperty ("input", sc.input);
+            sv.getDynamicObject()->setProperty ("resolved", sc.resolved);
+            sidechain.add (sv);
+        }
+        o->setProperty ("sidechain", sidechain);
         extra.add (ev);
     }
     r.setProperty ("rackInfo", extra);
@@ -3933,6 +3945,10 @@ bool MainComponent::handleServerCommand (const juce::String& cmd, const juce::va
                             : "Couldn't change " + name + ": " + error;
             refreshAll();
         }
+    }
+    else if (cmd == "slotSidechain" && engine.getPlugin (rack, slot) != nullptr)
+    {
+        engine.setSlotSidechain (rack, slot, (int) c["driver"], c.hasProperty ("input") ? (int) c["input"] : -1);
     }
     else if (cmd == "isolateAll")
     {
