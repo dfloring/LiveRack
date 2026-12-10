@@ -524,7 +524,7 @@ struct PreviewHooks
         say ("tabs: Patch shown " + n (screen.matrix.isVisible()) + " (expect 0), links shown " + n (screen.links.isVisible())
              + " (expect 0), latency shown " + n (grid.isVisible()) + " (expect 1), tab label '" + screen.latencyTab.getButtonText() + "'");
         say ("tab label fits: " + n (screen.latencyTab.getWidth() >= juce::GlyphArrangement::getStringWidthInt (juce::FontOptions (Theme::fontBody), screen.latencyTab.getButtonText()) + 20) + " (expect 1)");
-        say ("rows " + n ((int) grid.rows->racks.size()) + " of " + n (e.getNumRacks()) + " racks on this page (expect equal when All racks is off: "
+        say ("rows " + n ((int) grid.shownRacks().size()) + " of " + n (e.getNumRacks()) + " racks on this page (expect equal when All racks is off: "
              + n ((int) e.getVisibleRacks().size()) + ")");
 
         // No group yet: the bottom line says so
@@ -594,7 +594,7 @@ struct PreviewHooks
         latencyDead = std::make_unique<RemoteConnection> ("127.0.0.1", 1);   // nobody there: never connected
         juce::Timer::callAfterDelay (2500, [&m]
         {
-            say2 ("remote sees names '" + latencyLive->getLatencyGroupName (2) + "' '" + latencyLive->getLatencyGroupName (3) + "' (expect 'Drums' 'Keys'), own latency known " + juce::String (latencyLive->getRackOwnLatencyMs (0) >= 0.0 ? 1 : 0) + " (expect 1)");
+            say3 ("remote sees names '" + latencyLive->getLatencyGroupName (2) + "' '" + latencyLive->getLatencyGroupName (3) + "' (expect 'Drums' 'Keys'), own latency known " + juce::String (latencyLive->getRackOwnLatencyMs (0) >= 0.0 ? 1 : 0) + " (expect 1)");
             latencyRemote = std::make_unique<LatencyGrid> (*latencyLive);
             latencyRemote->assign (1, 4);
             latencyRemote->beginRename (4);
@@ -604,16 +604,16 @@ struct PreviewHooks
             latencyDeadGrid = std::make_unique<LatencyGrid> (*latencyDead);
             latencyDeadGrid->assign (1, 5);
             latencyDeadGrid->beginRename (6);
-            say2 ("disconnected: read-only, editor open " + juce::String (latencyDeadGrid->editing) + " (expect 0)");
+            say3 ("disconnected: read-only, editor open " + juce::String (latencyDeadGrid->editing) + " (expect 0)");
         });
         juce::Timer::callAfterDelay (4500, [&m]
         {
-            say2 ("over the network: rack 1 in D " + juce::String (m.engine.getRackConfig (1).latencyGroup) + " (expect 4), D named '" + m.engine.getLatencyGroupName (4) + "' (expect 'Vocals')");
-            say2 ("the copy sees the name '" + latencyLive->getLatencyGroupName (4) + "' (expect 'Vocals'), group " + juce::String (latencyLive->getRackConfig (1).latencyGroup) + " (expect 4)");
-            say2 ("the engine's groups were not changed by the disconnected grid: rack 1 " + juce::String (m.engine.getRackConfig (1).latencyGroup) + " (expect 4)");
+            say3 ("over the network: rack 1 in D " + juce::String (m.engine.getRackConfig (1).latencyGroup) + " (expect 4), D named '" + m.engine.getLatencyGroupName (4) + "' (expect 'Vocals')");
+            say3 ("the copy sees the name '" + latencyLive->getLatencyGroupName (4) + "' (expect 'Vocals'), group " + juce::String (latencyLive->getRackConfig (1).latencyGroup) + " (expect 4)");
+            say3 ("the engine's groups were not changed by the disconnected grid: rack 1 " + juce::String (m.engine.getRackConfig (1).latencyGroup) + " (expect 4)");
         });
     }
-    static void say2 (const juce::String& t) { std::cerr << "LAT " << t << std::endl; }
+    static void say3 (const juce::String& t) { std::cerr << "LAT " << t << std::endl; }
 
     // Devices (the driver cards) and a driver's settings, over the network
     struct RemoteDevicesWindow : public juce::DocumentWindow, private juce::ChangeListener
