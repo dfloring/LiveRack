@@ -10,10 +10,21 @@
 <link rel="apple-touch-icon" href="/icon.png">
 <title>LiveRack Remote</title>
 <style>
+  /* THEME COLOURS: copy of the colours in Source/Theme.h (the app's palette).
+     When Theme.h changes, change these to match; tests/ipad_page.py checks them.
+       --bg Theme::background   --panel Theme::panel     --raised Theme::raised
+       --border Theme::border   --strip Theme::strip     --meter-back Theme::meterBack
+       --ink-on-lit Theme::inkOnLit
+       --text Theme::text       --dim Theme::textDim
+       --accent Theme::accent   --accent-deep Theme::accentDeep
+       --amber Theme::amber     --green Theme::green     --red Theme::red
+     Rack colours are not here: the app sends each rack's colour (from
+     RackStripsView::colourForIndex) in the state, so the page always shows the current one. */
   :root {
     --bg: #060708; --panel: #0b0d0f; --raised: #13161a; --border: #20252a;
-    --text: #e6e8eb; --dim: #9aa3ad; --accent: #4fb3d9; --accent-deep: #1f3a48;
-    --amber: #e0a030; --green: #3fb950; --red: #d95454;
+    --strip: #0a0c0e; --meter-back: #040506; --ink-on-lit: #101214;
+    --text: #e8eaed; --dim: #9aa3ad; --accent: #4fb3d9; --accent-deep: #1f3a48;
+    --amber: #e0a030; --green: #3fb950; --red: #e5534b;
   }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
@@ -41,10 +52,10 @@
   .pages button { white-space: nowrap; }
 
   main { flex: 1; overflow-x: auto; overflow-y: hidden; display: flex; gap: 10px; padding: 10px 14px; align-items: stretch; }
-  .strip { width: 168px; flex: 0 0 168px; background: var(--panel); border: 1px solid var(--border); border-radius: 12px; display: flex; flex-direction: column; overflow: hidden; }
+  .strip { width: 168px; flex: 0 0 168px; background: var(--strip); border: 1px solid var(--border); border-radius: 12px; display: flex; flex-direction: column; overflow: hidden; }
   .strip.sel { box-shadow: 0 0 0 2px var(--sel, var(--accent)); }
   .strip.byp { opacity: .65; }
-  .head { padding: 10px; color: #101214; font-weight: 800; font-size: 15px; display: flex; gap: 6px; align-items: center; }
+  .head { padding: 10px; color: var(--ink-on-lit); font-weight: 800; font-size: 15px; display: flex; gap: 6px; align-items: center; }
   .head .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .head .tag { font-size: 11px; padding: 2px 6px; border-radius: 5px; background: rgba(0,0,0,.25); }
   .slots { flex: 1; overflow-y: auto; padding: 8px; display: flex; flex-direction: column; gap: 6px; }
@@ -54,16 +65,16 @@
   .slot.open { border-color: var(--accent); background: var(--accent-deep); }
   .slot .sp { width: 4px; align-self: stretch; margin: 8px 0; border-radius: 2px; background: var(--accent); }
   .slot .b { font-size: 11px; color: var(--amber); font-weight: 800; }
-  .meter { height: 6px; margin: 0 8px; border-radius: 3px; background: #101214; overflow: hidden; }
+  .meter { height: 6px; margin: 0 8px; border-radius: 3px; background: var(--meter-back); overflow: hidden; }
   .meter i { display: block; height: 100%; background: linear-gradient(90deg, var(--green) 70%, #d9c94a 88%, var(--red)); }
   .foot { display: flex; gap: 6px; padding: 8px; align-items: center; }
   .foot button { flex: 1; font-size: 13px; letter-spacing: .5px; }
-  .foot button.byp { background: var(--amber); color: #101214; border-color: var(--amber); }
+  .foot button.byp { background: var(--amber); color: var(--ink-on-lit); border-color: var(--amber); }
   .gr { font-size: 12px; color: var(--amber); font-weight: 700; min-width: 40px; text-align: right; font-variant-numeric: tabular-nums; }
 
   footer { display: grid; grid-template-columns: repeat(8, 1fr); gap: 8px; padding: 10px 14px; border-top: 1px solid var(--border); background: var(--panel); }
   footer button { min-height: 56px; font-size: 13px; padding: 4px 6px; line-height: 1.15; overflow: hidden; }
-  footer button.lit { background: var(--amber); border-color: var(--amber); color: #101214; }
+  footer button.lit { background: var(--amber); border-color: var(--amber); color: var(--ink-on-lit); }
 
   /* Plugin parameters */
   .sheet { position: fixed; inset: 0; background: rgba(0,0,0,.5); display: none; align-items: flex-end; justify-content: center; z-index: 10; }
@@ -80,7 +91,7 @@
   input[type=range] { -webkit-appearance: none; appearance: none; width: 100%; height: 44px; background: transparent; }
   input[type=range]::-webkit-slider-runnable-track { height: 8px; border-radius: 4px; background: linear-gradient(90deg, var(--accent) var(--p, 50%), #343a42 var(--p, 50%)); }
   input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 30px; height: 30px; border-radius: 50%; background: #e6e8eb; margin-top: -11px; border: 0; }
-  .ro { height: 10px; border-radius: 5px; background: #101214; overflow: hidden; }
+  .ro { height: 10px; border-radius: 5px; background: var(--meter-back); overflow: hidden; }
   .ro i { display: block; height: 100%; background: var(--amber); }
   .empty { color: var(--dim); padding: 30px; text-align: center; }
   /* The plugin's own window */
@@ -111,7 +122,7 @@
   .msep { height: 1px; background: var(--border); margin: 6px 0; }
   .offline { position: fixed; top: 0; left: 0; right: 0; background: var(--red); color: white; text-align: center; padding: 6px; font-weight: 700; display: none; z-index: 20; }
   /* Edit mode: building the show from here */
-  button.edit.on { background: var(--amber); border-color: var(--amber); color: #101214; }
+  button.edit.on { background: var(--amber); border-color: var(--amber); color: var(--ink-on-lit); }
   .showbtn { max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .showbtn .dot { color: var(--amber); }
   .addp { min-height: 40px; border-style: dashed; background: transparent; color: var(--dim); font-size: 13px; }
