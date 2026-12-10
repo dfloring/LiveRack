@@ -19,6 +19,7 @@ public:
     std::function<void (int rack)>           onEditRack;  // double-click on the header
     std::function<void (int rack, int slot)> onOpenSlot;  // double-click on a plugin
     std::function<void()>                    onAddRack;
+    std::function<void()>                    onAddSeveralRacks;     // right-click on the Add Rack strip
     std::function<void (int rack)>           onOpenRouting;         // click on the I/O line
     std::function<void (int rack)>           onEditConsoleChannel;  // click on "CH"
     std::function<void (int rack, const RackConfig&)> onFormatChange; // mono <> stereo

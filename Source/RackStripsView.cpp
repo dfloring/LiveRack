@@ -650,7 +650,18 @@ public:
 
         if (r == addStrip)
         {
-            if (owner.onAddRack != nullptr) owner.onAddRack();
+            if (e.mods.isPopupMenu())
+            {
+                juce::PopupMenu m;
+                m.addItem (1, "Add several racks...", engine.isConnected());
+                m.showMenuAsync (juce::PopupMenu::Options(), [safe = juce::Component::SafePointer<RackStripsView> (&owner)] (int result)
+                {
+                    if (result == 1 && safe != nullptr && safe->onAddSeveralRacks != nullptr)
+                        safe->onAddSeveralRacks();
+                });
+            }
+            else if (owner.onAddRack != nullptr)
+                owner.onAddRack();
             return;
         }
 

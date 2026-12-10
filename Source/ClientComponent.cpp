@@ -1,5 +1,6 @@
 #include "ClientComponent.h"
 #include "AppMode.h"
+#include "AddRacksDialog.h"
 #include "AppSettings.h"
 #include "RemoteConnection.h"
 #include "RemotePluginView.h"
@@ -396,6 +397,27 @@ private:
     int racksBefore = -1;
     bool selectNewRack = false;
     bool nameNewRack = false;   // the rack added from here opens in the name editor
+    int selectRacksFrom = -1;   // after "add several": select the first of the new racks
+
+    // One addRacks command, so the server adds them in one step
+    void addSeveralRacks (const std::vector<AddRacks::NewRack>& racks)
+    {
+        juce::Array<juce::var> list;
+        for (auto& r : racks)
+        {
+            auto* o = new juce::DynamicObject();
+            o->setProperty ("name", r.name);
+            o->setProperty ("format", r.stereo ? "stereo" : "mono");
+            list.add (juce::var (o));
+        }
+        selectRacksFrom = live.getNumRacks();
+        send (makeCmd ("addRacks", { { "racks", list } }));
+    }
+    void showAddRacksDialog()
+    {
+        if (live.isConnected())
+            AddRacksDialog::show (live, [this] (std::vector<AddRacks::NewRack> r) { addSeveralRacks (r); });
+    }
     View view = View::channels, lastRackView = View::channels;
 
     Theme::IconButton saveButton      { "Save", "save", "Save the show on the server (Cmd+S)" },
@@ -412,6 +434,7 @@ private:
                       stackRowsButton { "Stack Rows", "stack", "Stack racks in rows to fit the window" },
                       windowModeButton { "Rack Window", "windows", "Rack window: the plugin panel in its own window" },
                       appsButton      { "Apps", "apps", "The server's apps (QRec, SoundGrid Studio...), live" };
+    juce::ArrowButton addRacksArrow { "Add several racks", 0.25f, Theme::textDim }; // next to Add Rack
     juce::TextButton storeSceneButton { "STORE" }, tapButton { "TAP" };
     std::vector<juce::Rectangle<int>> toolbarGroups;
     juce::Rectangle<int> sceneChip, bpmArea, logoArea;
@@ -806,7 +829,8 @@ ClientComponent::ClientView::ClientView (ClientComponent& o, const juce::String&
                              (juce::Button*) &nextSceneButton, (juce::Button*) &storeSceneButton, (juce::Button*) &overviewButton,
                              (juce::Button*) &rackViewButton, (juce::Button*) &devicesButton, (juce::Button*) &routingButton,
                              (juce::Button*) &scanButton, (juce::Button*) &scopeButton, (juce::Button*) &addRackButton,
-                             (juce::Button*) &stackRowsButton, (juce::Button*) &tapButton, (juce::Button*) &windowModeButton })
+                             (juce::Button*) &stackRowsButton, (juce::Button*) &tapButton, (juce::Button*) &windowModeButton,
+                             (juce::Button*) &addRacksArrow })
         addAndMakeVisible (b);
     addChildComponent (appsButton);
     appsButton.setLabel ("Apps");
@@ -861,6 +885,8 @@ ClientComponent::ClientView::ClientView (ClientComponent& o, const juce::String&
     scanButton.onClick      = [this] { setView (view == View::plugins ? lastRackView : View::plugins); };
     scopeButton.onClick     = [this] { setView (view == View::snapshots ? lastRackView : View::snapshots); };
     addRackButton.onClick   = [this] { selectNewRack = nameNewRack = true; send (makeCmd ("addRack")); };
+    addRacksArrow.setTooltip ("Add several racks...");
+    addRacksArrow.onClick   = [this] { showAddRacksDialog(); };
     tapButton.onClick       = [this] { send (makeCmd ("tap")); };
     tapButton.setColour (juce::TextButton::buttonColourId, Theme::accent);
     tapButton.setColour (juce::TextButton::textColourOffId, Theme::background);
@@ -882,6 +908,7 @@ ClientComponent::ClientView::ClientView (ClientComponent& o, const juce::String&
     strips.onEditRack  = [this] (int r) { showRackDialog (r); };
     strips.onOpenSlot  = [this] (int r, int s) { select (r, s); setView (View::rack); };
     strips.onAddRack   = [this] { selectNewRack = nameNewRack = true; send (makeCmd ("addRack")); };
+    strips.onAddSeveralRacks = [this] { showAddRacksDialog(); };
     strips.onOpenRouting = [this] (int r) { select (r, -1); setView (View::routing); };
     strips.onEditConsoleChannel = [this] (int r) { showRackDialog (r); };
     strips.onFormatChange = [this] (int r, const RackConfig& c) { changeFormat (r, c); };
@@ -1033,6 +1060,13 @@ void ClientComponent::ClientView::changeListenerCallback (juce::ChangeBroadcaste
         nameIt = std::exchange (nameNewRack, false);
         selectedRack = n - 1;
         selectedSlot = -1;
+        strips.scrollToRack (selectedRack);
+    }
+    if (selectRacksFrom >= 0 && n > selectRacksFrom)
+    {
+        selectedRack = selectRacksFrom;
+        selectedSlot = -1;
+        selectRacksFrom = -1;
         strips.scrollToRack (selectedRack);
     }
     racksBefore = n;
@@ -1238,7 +1272,7 @@ void ClientComponent::ClientView::resized()
     group ({ { &prevSceneButton, 34 }, { nullptr, 168 }, { &nextSceneButton, 34 }, { &storeSceneButton, 64 } }, false, &sceneChip);
     group ({ { &overviewButton, w (overviewButton) }, { &rackViewButton, w (rackViewButton) }, { &devicesButton, w (devicesButton) },
              { &routingButton, w (routingButton) }, { &scanButton, w (scanButton) }, { &scopeButton, w (scopeButton) } });
-    group ({ { &addRackButton, w (addRackButton) }, { &stackRowsButton, w (stackRowsButton) }, { &windowModeButton, w (windowModeButton) } });
+    group ({ { &addRackButton, w (addRackButton) }, { &addRacksArrow, 18 }, { &stackRowsButton, w (stackRowsButton) }, { &windowModeButton, w (windowModeButton) } });
     group ({ { nullptr, 84 }, { &tapButton, 60 } }, true, &bpmArea);
     appsButton.setVisible (state()["apps"].size() > 0);
     if (appsButton.isVisible())
