@@ -395,6 +395,7 @@ private:
     int serverSelectedRack = -2, serverSelectedSlot = -2;   // last seen, to follow the server's selection
     int racksBefore = -1;
     bool selectNewRack = false;
+    bool nameNewRack = false;   // the rack added from here opens in the name editor
     View view = View::channels, lastRackView = View::channels;
 
     Theme::IconButton saveButton      { "Save", "save", "Save the show on the server (Cmd+S)" },
@@ -859,7 +860,7 @@ ClientComponent::ClientView::ClientView (ClientComponent& o, const juce::String&
     routingButton.onClick   = [this] { setView (view == View::routing ? lastRackView : View::routing); };
     scanButton.onClick      = [this] { setView (view == View::plugins ? lastRackView : View::plugins); };
     scopeButton.onClick     = [this] { setView (view == View::snapshots ? lastRackView : View::snapshots); };
-    addRackButton.onClick   = [this] { selectNewRack = true; send (makeCmd ("addRack")); };
+    addRackButton.onClick   = [this] { selectNewRack = nameNewRack = true; send (makeCmd ("addRack")); };
     tapButton.onClick       = [this] { send (makeCmd ("tap")); };
     tapButton.setColour (juce::TextButton::buttonColourId, Theme::accent);
     tapButton.setColour (juce::TextButton::textColourOffId, Theme::background);
@@ -880,7 +881,7 @@ ClientComponent::ClientView::ClientView (ClientComponent& o, const juce::String&
     strips.onRackMenu  = [this] (int r) { showRackMenu (r); };
     strips.onEditRack  = [this] (int r) { showRackDialog (r); };
     strips.onOpenSlot  = [this] (int r, int s) { select (r, s); setView (View::rack); };
-    strips.onAddRack   = [this] { selectNewRack = true; send (makeCmd ("addRack")); };
+    strips.onAddRack   = [this] { selectNewRack = nameNewRack = true; send (makeCmd ("addRack")); };
     strips.onOpenRouting = [this] (int r) { select (r, -1); setView (View::routing); };
     strips.onEditConsoleChannel = [this] (int r) { showRackDialog (r); };
     strips.onFormatChange = [this] (int r, const RackConfig& c) { changeFormat (r, c); };
@@ -1025,9 +1026,11 @@ void ClientComponent::ClientView::changeListenerCallback (juce::ChangeBroadcaste
 
     // A rack added from here: select it
     const int n = live.getNumRacks();
+    bool nameIt = false;
     if (selectNewRack && racksBefore >= 0 && n > racksBefore)
     {
         selectNewRack = false;
+        nameIt = std::exchange (nameNewRack, false);
         selectedRack = n - 1;
         selectedSlot = -1;
         strips.scrollToRack (selectedRack);
@@ -1041,6 +1044,8 @@ void ClientComponent::ClientView::changeListenerCallback (juce::ChangeBroadcaste
     }
 
     refreshAll();
+    if (nameIt)
+        strips.startRename (selectedRack);
     overlay->setVisible (! live.isConnected());
     updateWindowTitle();
     repaint();

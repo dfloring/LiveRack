@@ -470,7 +470,7 @@ MainComponent::MainComponent()
     scopeButton.onClick      = [this] { toggleTool (scopeWindow, [this] { showScope(); }); };
     scanButton.onClick       = [this] { toggleTool (pluginsWindow, [this] { showPluginScanner(); }); };
     storeSceneButton.onClick = [this] { showStoreSceneDialog(); };
-    addRackButton.onClick    = [this] { addRack(); };
+    addRackButton.onClick    = [this] { addRack(); strips.startRename (selectedRack); };
     windowModeButton.onClick = [this] { setTwoWindowMode (! isTwoWindowMode()); };
     overviewButton.onClick   = [this]
     {
@@ -521,7 +521,7 @@ MainComponent::MainComponent()
     strips.onRackMenu  = [this] (int r) { showRackMenu (r); };
     strips.onEditRack  = [this] (int r) { showRackDialog (r); };
     strips.onOpenSlot  = [this] (int r, int s) { select (r, s); openInRackView(); };
-    strips.onAddRack   = [this] { addRack(); };
+    strips.onAddRack   = [this] { addRack(); strips.startRename (selectedRack); };
     strips.onOpenRouting = [this] (int r) { showRouting (r); };
     strips.onEditConsoleChannel = [this] (int r) { editConsoleChannel (r); };
     strips.onFormatChange = [this] (int r, const RackConfig& c) { changeFormat (r, c); };

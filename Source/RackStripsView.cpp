@@ -759,14 +759,37 @@ public:
         m.showMenuAsync (juce::PopupMenu::Options().withTargetScreenArea (localAreaToGlobal (area)));
     }
 
+    // The name editor: Tab / Shift-Tab are handed to the strips (next / previous rack)
+    struct NameEditor : juce::TextEditor
+    {
+        std::function<void (bool forward)> onTab;
+
+        bool keyPressed (const juce::KeyPress& k) override
+        {
+            if (k.getKeyCode() == juce::KeyPress::tabKey && onTab != nullptr)
+            {
+                onTab (! k.getModifiers().isShiftDown());
+                return true;
+            }
+            return juce::TextEditor::keyPressed (k);
+        }
+    };
+
     // Double-click the name to rename in place
     void startRename (int r)
     {
+        if (! juce::isPositiveAndBelow (r, engine.getNumRacks()))
+            return;
+
+        owner.scrollToRack (r);
         renameRack = r;
-        renameEditor = std::make_unique<juce::TextEditor>();
-        auto& ed = *renameEditor;
+        renameRackId = engine.getRackConfig (r).id;
+        auto edit = std::make_unique<NameEditor>();
+        auto& ed = *edit;
+        renameEditor = std::move (edit);
         ed.setFont (juce::FontOptions (Theme::fontLarge, juce::Font::bold));
         ed.setText (engine.getRackConfig (r).name, false);
+        ed.setInputRestrictions (32);
         ed.selectAll();
         ed.setColour (juce::TextEditor::backgroundColourId, Theme::inkOnLit);
         ed.setColour (juce::TextEditor::textColourId, juce::Colours::white);
@@ -774,6 +797,7 @@ public:
         ed.onReturnKey = [this] { finishRename (true); };
         ed.onEscapeKey = [this] { finishRename (false); };
         ed.onFocusLost = [this] { finishRename (true); };
+        ed.onTab = [this] (bool forward) { tabRename (forward); };
         addAndMakeVisible (ed);
         auto h = layoutFor (r).header;
         ed.setBounds (h.withTrimmedRight (50).reduced (2));
@@ -787,17 +811,38 @@ public:
 
         const auto text = renameEditor->getText().trim();
         const int r = renameRack;
-        juce::Component::SafePointer<Content> safe (this);
-        juce::MessageManager::callAsync ([safe] { if (safe != nullptr) safe->renameEditor.reset(); });
         renameEditor->onFocusLost = nullptr;
         renameEditor->setVisible (false);
+        // Not deleted here: this runs inside the editor's own key / focus callback
+        auto old = std::make_shared<std::unique_ptr<juce::TextEditor>> (std::move (renameEditor));
+        juce::MessageManager::callAsync ([old] { old->reset(); });
 
         if (keep && text.isNotEmpty())
             engine.setRackName (r, text);
     }
 
+    // Tab: save this name and edit the next rack (Shift-Tab: the previous); at either end, just save
+    void tabRename (bool forward)
+    {
+        const int at = posOf (renameRack);
+        finishRename (true);
+
+        const int to = at + (forward ? 1 : -1);
+        if (at >= 0 && juce::isPositiveAndBelow (to, count()))
+            startRename (order[(size_t) to]);
+    }
+
+    // A rack removed or moved while its name is being edited: drop the edit
+    void dropRenameIfRackGone()
+    {
+        if (renameEditor != nullptr
+            && (! juce::isPositiveAndBelow (renameRack, engine.getNumRacks()) || engine.getRackConfig (renameRack).id != renameRackId))
+            finishRename (false);
+    }
+
     std::unique_ptr<juce::TextEditor> renameEditor;
     int renameRack = -1;
+    int renameRackId = -1;
 
     void mouseDrag (const juce::MouseEvent& e) override
     {
@@ -1143,6 +1188,7 @@ void RackStripsView::refresh()
     // (a server's readings are replaced on each meter update anyway)
     content->slotMeters.clear();
     content->order = content->engine.getVisibleRacks();
+    content->dropRenameIfRackGone();
 
     content->updateGrid (getWidth(), getHeight() - viewport.getScrollBarThickness());
 
@@ -1265,7 +1311,30 @@ void RackStripsView::updateMeters()
     content->repaint();
 }
 
+void RackStripsView::startRename (int rack)
+{
+    content->startRename (rack);
+}
+
 #if LIVERACK_PREVIEW_HOOKS
+int RackStripsView::previewEditingRack() const
+{
+    return content->renameEditor != nullptr ? content->renameRack : -1;
+}
+
+// Type into the open name editor, then press a key: 1 Tab, 2 Shift-Tab, 3 Return, 4 Esc
+void RackStripsView::previewRenameKey (const juce::String& text, int key)
+{
+    if (content->renameEditor == nullptr)
+        return;
+
+    content->renameEditor->setText (text, false);
+    auto& ed = *content->renameEditor;
+    if (key == 1 || key == 2)  ed.keyPressed (juce::KeyPress (juce::KeyPress::tabKey, key == 2 ? juce::ModifierKeys::shiftModifier : juce::ModifierKeys(), 0));
+    if (key == 3)              ed.onReturnKey();
+    if (key == 4)              ed.onEscapeKey();
+}
+
 void RackStripsView::previewMenu (int which, int rack)
 {
     if (which == 0) content->showGroupMenu (rack);
