@@ -33,5 +33,5 @@ Each agent's `AGENTS.md` in Paperclip is `paperclip/team.md` + its role file
 file(s). To change an agent, change these files by pull request; the head
 developer then uploads them to Paperclip.
 
-The earlier single "Head Developer" agent is paused. Its work (PRs #28–#31)
+The earlier single "Head Developer" agent is paused. Its work (PRs #28–#30)
 went in without review; Head of Review is reviewing it.
