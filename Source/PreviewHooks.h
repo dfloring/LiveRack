@@ -11,6 +11,7 @@
 #include "ConsoleLinkPanel.h"
 #include "RoutingMatrix.h"
 #include "RoutingScreen.h"
+#include "LatencyGrid.h"
 #include "SnapshotsPanel.h"
 // Only compiled into Linux preview builds (LIVERACK_PREVIEW_HOOKS=1), used to
 // set up a sample session, feed a test signal through it, and open dialogs
@@ -560,6 +561,118 @@ struct PreviewHooks
     }
     static void say2 (const juce::String& t) { std::cerr << "LINKS " << t << std::endl; }
 
+    // The Routing screen's Latency groups tab: putting racks in groups, naming the groups,
+    // names saved with the show, and the same grid over the network
+    static inline std::unique_ptr<RemoteConnection> latencyLive, latencyDead;
+    static inline std::unique_ptr<LatencyGrid> latencyRemote, latencyDeadGrid;
+
+    static void latencyGroupsTest (MainComponent& m)
+    {
+        auto& e = m.engine;
+        auto say = [] (const juce::String& t) { std::cerr << "LAT " << t << std::endl; };
+        const auto n = [] (int v) { return juce::String (v); };
+
+        m.showRouting (0);
+        auto& screen = *m.routingScreen;
+        screen.latencyTab.onClick();   // the tab's own handler; triggerClick() is asynchronous
+        auto& grid = screen.latency;
+        say ("tabs: Patch shown " + n (screen.matrix.isVisible()) + " (expect 0), links shown " + n (screen.links.isVisible())
+             + " (expect 0), latency shown " + n (grid.isVisible()) + " (expect 1), tab label '" + screen.latencyTab.getButtonText() + "'");
+        say ("tab label fits: " + n (screen.latencyTab.getWidth() >= juce::GlyphArrangement::getStringWidthInt (juce::FontOptions (Theme::fontBody), screen.latencyTab.getButtonText()) + 20) + " (expect 1)");
+        say ("rows " + n ((int) grid.shownRacks().size()) + " of " + n (e.getNumRacks()) + " racks on this page (expect equal when All racks is off: "
+             + n ((int) e.getVisibleRacks().size()) + ")");
+
+        // No group yet: the bottom line says so
+        for (int r = 0; r < e.getNumRacks(); ++r) e.setRackLatencyGroup (r, 0);
+        say ("nothing in a group: '" + grid.footerText() + "' (expect 'No groups in use')");
+
+        // A click puts that rack, and only that rack, in the group
+        e.setRackLatencyGroup (2, 3);
+        grid.assign (0, 1);
+        say ("rack 0 into A: group " + n (e.getRackConfig (0).latencyGroup) + " (expect 1), rack 1 " + n (e.getRackConfig (1).latencyGroup)
+             + " (expect 0), rack 2 " + n (e.getRackConfig (2).latencyGroup) + " (expect 3)");
+        grid.assign (0, 2);
+        say ("rack 0 clicked on B: group " + n (e.getRackConfig (0).latencyGroup) + " (expect 2, the row has one lit cell)");
+        say ("bottom line: '" + grid.footerText() + "' (expect it names B and C: " + n (grid.footerText().contains ("B ") && grid.footerText().contains ("C ") && ! grid.footerText().contains ("A ")) + ")");
+        grid.assign (0, 0);
+        say ("rack 0 clicked on None: group " + n (e.getRackConfig (0).latencyGroup) + " (expect 0), rack 2 still " + n (e.getRackConfig (2).latencyGroup) + " (expect 3)");
+        grid.assign (0, 9);
+        grid.assign (99, 1);
+        say ("a group or rack that doesn't exist changes nothing: rack 0 " + n (e.getRackConfig (0).latencyGroup) + " (expect 0)");
+
+        // Naming: 12 characters at most, Return accepts, Esc cancels, empty clears
+        grid.beginRename (2);
+        say ("editor open for B: " + n (grid.nameEditor.isVisible()) + " (expect 1), editing " + n (grid.editing) + " (expect 2)");
+        grid.nameEditor.setText ("", false);
+        grid.nameEditor.insertTextAtCaret ("Drums and percussion");
+        say ("editor stops at 12 characters: " + n (grid.nameEditor.getText().length()) + " (expect 12)");
+        grid.nameEditor.setText ("Drums", false);
+        grid.nameEditor.onReturnKey();
+        say ("named B: '" + e.getLatencyGroupName (2) + "' (expect 'Drums'), editor closed " + n (! grid.nameEditor.isVisible()) + " (expect 1), menu text '" + m.live.groupLabel (2) + "' (expect 'Group B - Drums')");
+        grid.beginRename (2);
+        grid.nameEditor.setText ("Nope", false);
+        grid.nameEditor.onEscapeKey();
+        say ("Esc cancels: '" + e.getLatencyGroupName (2) + "' (expect 'Drums'), editor closed " + n (! grid.nameEditor.isVisible()) + " (expect 1)");
+        e.setLatencyGroupName (3, "  A very long group name \t ");
+        say ("the engine keeps names short and plain: '" + e.getLatencyGroupName (3) + "' (expect 'A very long')");
+        e.setLatencyGroupName (3, "Keys");
+        e.setLatencyGroupName (9, "x");
+        e.setLatencyGroupName (0, "x");
+        say ("groups 0 and 9 take no name: '" + e.getLatencyGroupName (0) + "' '" + e.getLatencyGroupName (9) + "' (expect '' '')");
+        grid.beginRename (5);
+        grid.nameEditor.setText ("   ", false);
+        grid.commitRename();
+        say ("a blank name is no name: '" + e.getLatencyGroupName (5) + "' (expect ''), menu text '" + m.live.groupLabel (5) + "' (expect 'Group E')");
+
+        // Names are part of the show; an older show has none
+        {
+            auto xml = e.createShow();
+            say ("saved with the show: groupName2 '" + xml->getStringAttribute ("groupName2") + "' (expect 'Drums'), groupName3 '" + xml->getStringAttribute ("groupName3") + "' (expect 'Keys'), groupName5 has "
+                 + n (xml->hasAttribute ("groupName5")) + " (expect 0)");
+            auto old = std::make_unique<juce::XmlElement> (*xml);
+            for (int g = 1; g <= 8; ++g) old->removeAttribute ("groupName" + n (g));
+
+            m.closeAllEditors();
+            e.clearAll();
+            juce::String error;
+            const bool ok = e.loadShow (*xml, error);
+            say ("after save and load: ok " + n (ok) + " names '" + e.getLatencyGroupName (2) + "' '" + e.getLatencyGroupName (3) + "' (expect 'Drums' 'Keys'), group of rack 2 " + n (e.getRackConfig (2).latencyGroup) + " (expect 3)");
+            e.setLatencyGroupName (1, "Stale");
+            const bool ok2 = e.loadShow (*old, error);
+            say ("an older show without names: ok " + n (ok2) + " names '" + e.getLatencyGroupName (1) + "' '" + e.getLatencyGroupName (2) + "' (expect '' '')");
+            e.loadShow (*xml, error);
+            e.newShow();
+            say ("New show clears the names: '" + e.getLatencyGroupName (2) + "' '" + e.getLatencyGroupName (3) + "' (expect '' '')");
+            e.loadShow (*xml, error);
+            m.showRouting (0);   // the reload closed the screen's racks; open it again
+        }
+
+        // The same grid over the network
+        latencyLive = std::make_unique<RemoteConnection> ("127.0.0.1", m.webRemote.getPort());
+        latencyDead = std::make_unique<RemoteConnection> ("127.0.0.1", 1);   // nobody there: never connected
+        juce::Timer::callAfterDelay (2500, [&m]
+        {
+            say3 ("remote sees names '" + latencyLive->getLatencyGroupName (2) + "' '" + latencyLive->getLatencyGroupName (3) + "' (expect 'Drums' 'Keys'), own latency known " + juce::String (latencyLive->getRackOwnLatencyMs (0) >= 0.0 ? 1 : 0) + " (expect 1)");
+            latencyRemote = std::make_unique<LatencyGrid> (*latencyLive);
+            latencyRemote->assign (1, 4);
+            latencyRemote->beginRename (4);
+            latencyRemote->nameEditor.setText ("Vocals", false);
+            latencyRemote->commitRename();
+
+            latencyDeadGrid = std::make_unique<LatencyGrid> (*latencyDead);
+            latencyDeadGrid->assign (1, 5);
+            latencyDeadGrid->beginRename (6);
+            say3 ("disconnected: read-only, editor open " + juce::String (latencyDeadGrid->editing) + " (expect 0)");
+        });
+        juce::Timer::callAfterDelay (4500, [&m]
+        {
+            say3 ("over the network: rack 1 in D " + juce::String (m.engine.getRackConfig (1).latencyGroup) + " (expect 4), D named '" + m.engine.getLatencyGroupName (4) + "' (expect 'Vocals')");
+            say3 ("the copy sees the name '" + latencyLive->getLatencyGroupName (4) + "' (expect 'Vocals'), group " + juce::String (latencyLive->getRackConfig (1).latencyGroup) + " (expect 4)");
+            say3 ("the engine's groups were not changed by the disconnected grid: rack 1 " + juce::String (m.engine.getRackConfig (1).latencyGroup) + " (expect 4)");
+        });
+    }
+    static void say3 (const juce::String& t) { std::cerr << "LAT " << t << std::endl; }
+
     // Devices (the driver cards) and a driver's settings, over the network
     struct RemoteDevicesWindow : public juce::DocumentWindow, private juce::ChangeListener
     {
@@ -930,6 +1043,7 @@ struct PreviewHooks
         if (open == "addracks") addRacksTest (m);
         if (open == "remoterouting") openRemoteRouting (m);
         if (open == "consolelinks") consoleLinksTest (m);
+        if (open == "latencygroups") latencyGroupsTest (m);
         if (open == "remotedevices") openRemoteDevices (m);
         if (open == "remotesetup") remoteSetupTest (m);
         if (open == "remoteplugins") remotePluginsTest (m);

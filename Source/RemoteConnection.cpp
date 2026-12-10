@@ -304,6 +304,9 @@ int RemoteConnection::getStereoPoint (int rack)
 
 double RemoteConnection::getRackTotalLatencyMs (int rack) { return (double) rackInfo (rack)["latencyMs"]; }
 double RemoteConnection::getGroupLatencyMs (int group)    { return (double) at (state["groupLatencyMs"], group); }
+// An older server doesn't send these: no own latency known, no names
+double RemoteConnection::getRackOwnLatencyMs (int rack)   { return (double) rackInfo (rack)["ownLatencyMs"]; }
+juce::String RemoteConnection::getLatencyGroupName (int group) { return at (state["groupNames"], group).toString(); }
 
 std::vector<int> RemoteConnection::getVisibleRacks()
 {
@@ -367,6 +370,14 @@ void RemoteConnection::setRackLatencyGroup (int rack, int group)
 {
     auto c = command ("latencyGroup", rack);
     c.getDynamicObject()->setProperty ("group", group);
+    sendCommand (c);
+}
+
+void RemoteConnection::setLatencyGroupName (int group, const juce::String& name)
+{
+    auto c = command ("latencyGroupName", -1);
+    c.getDynamicObject()->setProperty ("group", group);
+    c.getDynamicObject()->setProperty ("name", name);
     sendCommand (c);
 }
 

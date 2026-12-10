@@ -151,6 +151,12 @@ public:
     int  getRackLatencySamples (int rack) const;     // the plugins' own latency
     double getRackTotalLatencyMs (int rack) const;   // including latency-group padding
     double getGroupLatencyMs (int group) const;      // what the group is aligned to
+    double getRackOwnLatencyMs (int rack) const;     // the plugins' own latency, without group padding
+    // Names for the groups 1..8 (one set per show, empty = just the letter). Message thread only.
+    static constexpr int maxGroupNameLength = 12;
+    static juce::String cleanGroupName (const juce::String&);
+    void setLatencyGroupName (int group, const juce::String&);
+    juce::String getLatencyGroupName (int group) const;
     void clearAll();
 
     //==============================================================================
@@ -338,6 +344,7 @@ private:
     std::vector<int> hotPlugins;
     bool isolateAll = false; // saved in the show file
     std::atomic<double> bpm { 120.0 };
+    juce::String latencyGroupNames[8];   // groups A..H; message thread only
     std::atomic<bool> multiCore { true };
     std::map<const Rack*, std::pair<float, juce::uint32>> rackLoadHolds;
     std::map<const void*, std::pair<float, juce::uint32>> slotLoadHolds;

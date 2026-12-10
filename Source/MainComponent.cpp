@@ -527,6 +527,7 @@ MainComponent::MainComponent()
     strips.onAddRack   = [this] { addRack(); };
     strips.onAddSeveralRacks = [this] { showAddRacksDialog(); };
     strips.onOpenRouting = [this] (int r) { showRouting (r); };
+    strips.onEditGroups  = [this] (int r) { showRouting (r); if (routingScreen != nullptr) routingScreen->showTab (2); };
     strips.onEditConsoleChannel = [this] (int r) { editConsoleChannel (r); };
     strips.onFormatChange = [this] (int r, const RackConfig& c) { changeFormat (r, c); };
     strips.onSlotDropped = [this] (int fr, int fs, int tr, int ti, bool copy) { handleSlotDrop (fr, fs, tr, ti, copy); };
@@ -1426,7 +1427,7 @@ void MainComponent::showRackMenu (int rack)
     juce::PopupMenu groups;
     groups.addItem (200, "None", true, cfg.latencyGroup == 0);
     for (int g = 1; g <= 8; ++g)
-        groups.addColouredItem (200 + g, "Group " + RackConfig::groupName (g), Theme::groupColour (g), true, cfg.latencyGroup == g);
+        groups.addColouredItem (200 + g, live.groupLabel (g), Theme::groupColour (g), true, cfg.latencyGroup == g);
     m.addSubMenu ("Latency group", groups);
 
     juce::PopupMenu pagesMenu;
@@ -3490,6 +3491,7 @@ void MainComponent::addLiveState (juce::DynamicObject& r)
         auto ev = obj();
         auto* o = ev.getDynamicObject();
         o->setProperty ("latencyMs", engine.getRackTotalLatencyMs (i));
+        o->setProperty ("ownLatencyMs", engine.getRackOwnLatencyMs (i));
         o->setProperty ("group", engine.getRackConfig (i).latencyGroup);
         juce::Array<juce::var> isolated;
         for (int sl = 0; sl < engine.getNumSlots (i); ++sl)
@@ -3517,6 +3519,12 @@ void MainComponent::addLiveState (juce::DynamicObject& r)
     for (int g = 0; g <= 8; ++g)
         groupMs.add (g == 0 ? 0.0 : engine.getGroupLatencyMs (g));
     r.setProperty ("groupLatencyMs", groupMs);
+
+    // The names of the groups (index 0 = no group, always empty)
+    juce::Array<juce::var> groupNames;
+    for (int g = 0; g <= 8; ++g)
+        groupNames.add (engine.getLatencyGroupName (g));
+    r.setProperty ("groupNames", groupNames);
 
     // Server settings
     auto server = obj();
@@ -3953,6 +3961,10 @@ bool MainComponent::handleServerCommand (const juce::String& cmd, const juce::va
     else if (cmd == "latencyGroup" && juce::isPositiveAndBelow (rack, engine.getNumRacks()))
     {
         engine.setRackLatencyGroup (rack, juce::jlimit (0, 8, (int) c["group"]));
+    }
+    else if (cmd == "latencyGroupName")
+    {
+        engine.setLatencyGroupName ((int) c["group"], c["name"].toString());   // cleaned and limited by the engine
     }
     else if (cmd == "isolate" && engine.getPlugin (rack, slot) != nullptr)
     {
