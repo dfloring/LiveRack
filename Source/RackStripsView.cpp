@@ -110,7 +110,8 @@ juce::Colour RackStripsView::colourFor (LiveConnection& live, int rack)
 //==============================================================================
 class RackStripsView::Content : public juce::Component,
                                 public juce::DragAndDropTarget,
-                                public juce::TooltipClient
+                                public juce::TooltipClient,
+                                private juce::Timer
 {
 public:
     Content (RackStripsView& o, LiveConnection& c) : owner (o), engine (c) {}
@@ -120,6 +121,10 @@ public:
     {
         const auto pos = getMouseXYRelative();
         const int r = rackAt (pos);
+
+        if (juce::isPositiveAndBelow (r, engine.getNumRacks()) && count() > 1
+            && engine.getCurrentPage() < 0 && layoutFor (r).header.contains (pos) && ! layoutFor (r).chBadge.contains (pos))
+            return "Pick a page to change the order.";
         if (! juce::isPositiveAndBelow (r, engine.getNumRacks()) || engine.isRackBypassed (r))
             return {};
 
@@ -147,6 +152,12 @@ public:
     int dragFromRack = -1, dragFromSlot = -1;
     bool dragStarted = false;
     int dropRack = -1, dropIndex = -1;
+
+    // Dragging a whole rack by its header (on a page only): the rack, and the
+    // gap in the shown list where it would land (-1 = nowhere / in place)
+    int rackDragFrom = -1, rackDragIndex = -1;
+    bool rackDragStarted = false;
+    static constexpr int rackDragThreshold = 6, autoScrollEdge = 40, autoScrollStep = 20;   // 20 px per 33 ms = 600 px/s
 
     static constexpr int stripWidth = 160, gap = 10, margin = 8, minRowHeight = 380, maxRows = 3;
 
@@ -318,7 +329,14 @@ public:
     void paint (juce::Graphics& g) override
     {
         for (int r : order)
+        {
+            const bool lifted = rackDragStarted && r == rackDragFrom;
+            if (lifted)
+                g.beginTransparencyLayer (Theme::dragSourceAlpha);
             paintStrip (g, r);
+            if (lifted)
+                g.endTransparencyLayer();
+        }
 
         // "Add Rack" placeholder strip
         auto add = cellBounds (count()).toFloat().reduced (1.0f);
@@ -333,6 +351,7 @@ public:
         g.drawText ("+  Add Rack", add.toNearestInt(), juce::Justification::centred);
 
         paintDropIndicator (g);
+        paintRackDropMarker (g);
     }
 
     void paintStrip (juce::Graphics& g, int r)
@@ -624,6 +643,7 @@ public:
     {
         const auto pos = e.getPosition();
         const int r = rackAt (pos);
+        rackDragFrom = -1;
 
         if (r == -1)
             return;
@@ -688,6 +708,13 @@ public:
                 if (owner.onOpenRouting != nullptr) owner.onOpenRouting (r);
                 return;
             }
+        }
+
+        // The header is the grab area for moving the rack; a plain click still selects
+        if (! popup && l.header.contains (pos) && engine.getCurrentPage() >= 0 && engine.isConnected())
+        {
+            rackDragFrom = r;
+            rackDragStarted = false;
         }
 
         if (l.bypass.contains (pos)) { engine.setRackBypassed (r, ! engine.isRackBypassed (r)); return; }
@@ -774,6 +801,23 @@ public:
 
     void mouseDrag (const juce::MouseEvent& e) override
     {
+        if (rackDragFrom >= 0 && ! rackDragStarted && e.getDistanceFromDragStart() >= rackDragThreshold)
+        {
+            const auto l = layoutFor (rackDragFrom);
+            if (! l.strip.isEmpty() && owner.onRackMoved != nullptr)
+            {
+                rackDragStarted = true;
+                auto image = createComponentSnapshot (l.strip);
+                image.multiplyAllAlphas (0.7f);
+                setMouseCursor (juce::MouseCursor::DraggingHandCursor);
+                startTimer (33);
+                repaint();
+                owner.startDragging ("rack:" + juce::String (engine.getRackConfig (rackDragFrom).id),
+                                     this, juce::ScaledImage (image), true);
+            }
+            return;
+        }
+
         if (dragFromSlot < 0 || dragStarted || e.getDistanceFromDragStart() < 6)
             return;
 
@@ -791,6 +835,92 @@ public:
     {
         dragFromRack = dragFromSlot = -1;
         dragStarted = false;
+        if (! owner.isDragAndDropActive())
+            endRackDrag();
+    }
+
+    void endRackDrag()
+    {
+        rackDragFrom = -1;
+        rackDragStarted = false;
+        rackDragIndex = -1;
+        stopTimer();
+        setMouseCursor (juce::MouseCursor::NormalCursor);
+        repaint();
+    }
+
+    // The gap in the shown list nearest to this position (0..count()), by strip centres
+    int gapAt (juce::Point<int> pos) const
+    {
+        const int cellsPerRow = juce::jmax (1, cols);
+        const int rowHeight = cellBounds (0).getHeight() + gap;
+        const int row = juce::jlimit (0, juce::jmax (0, rows - 1), pos.y / juce::jmax (1, rowHeight));
+        const int first = juce::jmin (count(), row * cellsPerRow), last = juce::jmin (count(), first + cellsPerRow);
+
+        int index = first;
+        for (int p = first; p < last; ++p)
+            if (pos.x > cellBounds (p).getCentreX())
+                index = p + 1;
+        return index;
+    }
+
+    // Where the dragged rack would land, or -1 when that is where it already is
+    void updateRackDrop (juce::Point<int> pos)
+    {
+        int index = gapAt (pos);
+        const int from = posOf (rackDragFrom);
+        if (from < 0 || index == from || index == from + 1)
+            index = -1;
+
+        if (index != rackDragIndex)
+        {
+            rackDragIndex = index;
+            repaint();
+        }
+    }
+
+    juce::Rectangle<float> rackDropMarkerBounds() const
+    {
+        if (rackDragIndex < 0)
+            return {};
+
+        const int cellsPerRow = juce::jmax (1, cols);
+        const bool rowStart = rackDragIndex % cellsPerRow == 0;
+        const auto cell = cellBounds (rowStart ? rackDragIndex : rackDragIndex - 1);
+        const float x = (float) (rowStart ? cell.getX() - gap / 2 : cell.getRight() + gap / 2);
+        return { x - 1.5f, (float) cell.getY(), 3.0f, (float) cell.getHeight() };
+    }
+
+    void paintRackDropMarker (juce::Graphics& g)
+    {
+        const auto b = rackDropMarkerBounds();
+        if (! b.isEmpty())
+        {
+            g.setColour (Theme::accent);
+            g.fillRoundedRectangle (b, 1.5f);
+        }
+    }
+
+    // While a rack is dragged: scroll toward the edge the pointer is near, and
+    // follow the pointer (it may be still while the strips move under it)
+    void timerCallback() override
+    {
+        if (! owner.isDragAndDropActive())
+        {
+            endRackDrag();
+            return;
+        }
+
+        const auto p = owner.viewport.getLocalPoint (nullptr, juce::Desktop::getMousePosition());
+        const int viewW = owner.viewport.getMaximumVisibleWidth();
+        const int x = owner.viewport.getViewPositionX();
+
+        if (p.x >= 0 && p.x < autoScrollEdge)
+            owner.viewport.setViewPosition (juce::jmax (0, x - autoScrollStep), 0);
+        else if (p.x <= viewW && p.x > viewW - autoScrollEdge)
+            owner.viewport.setViewPosition (juce::jmin (juce::jmax (0, getWidth() - viewW), x + autoScrollStep), 0);
+
+        updateRackDrop (getMouseXYRelative());
     }
 
     // Where a drop at this position would insert: rack and index
@@ -812,11 +942,17 @@ public:
     bool isInterestedInDragSource (const SourceDetails& d) override
     {
         const auto t = d.description.toString();
-        return t.startsWith ("slot:") || t.startsWith ("plugin:");
+        return t.startsWith ("slot:") || t.startsWith ("plugin:") || (t.startsWith ("rack:") && rackDragStarted);
     }
 
     void itemDragMove (const SourceDetails& d) override
     {
+        if (rackDragStarted)
+        {
+            updateRackDrop (d.localPosition);
+            return;
+        }
+
         const auto [r, i] = dropTargetAt (d.localPosition);
         if (r != dropRack || i != dropIndex)
         {
@@ -828,12 +964,32 @@ public:
 
     void itemDragExit (const SourceDetails&) override
     {
+        if (rackDragStarted)
+        {
+            rackDragIndex = -1;
+            repaint();
+            return;
+        }
+
         dropRack = dropIndex = -1;
         repaint();
     }
 
     void itemDropped (const SourceDetails& d) override
     {
+        if (rackDragStarted)
+        {
+            // Resolve by id: the racks may have changed since the drag began
+            const int rack = engine.findRackById (d.description.toString().fromFirstOccurrenceOf ("rack:", false, false).getIntValue());
+            const int to = gapAt (d.localPosition);
+            const bool valid = rack >= 0 && posOf (rack) >= 0 && engine.getCurrentPage() >= 0 && engine.isConnected();
+            endRackDrag();
+
+            if (valid && owner.onRackMoved != nullptr)
+                owner.onRackMoved (rack, to);
+            return;
+        }
+
         const auto [r, i] = dropTargetAt (d.localPosition);
         dropRack = dropIndex = -1;
         repaint();

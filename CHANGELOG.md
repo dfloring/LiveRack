@@ -9,8 +9,10 @@ once it has proven itself (Actions > Promote to stable). Services run stable.
 
 ## Unreleased
 
+- Racks can be dragged to a new place: on the Channels view, grab a rack by its name bar and drag it sideways; a blue bar shows where it will land, and the view scrolls when you reach the edge. Only the current page's order changes; other pages, routing and console channels stay as they are. On **All** dragging is off (hover the name bar for the hint: pick a page first). Works on LiveRack Client too (#50).
 - The guide now says that changing the buffer size, rate or device gives a short gap in that driver's audio (the device is closed and reopened, and the plugins are set up again), so do it outside a service. I looked for a way to hide it and found none that is safe: nothing can play while the device is closed (#58).
 - Bypassing or un-bypassing a rack no longer clicks: the sound now moves between the plugins and the plain input over 5 ms instead of switching in one sample. A plugin that was off now also starts from silence in its delay, not old audio. Found by reading the code: the switch was instant, which a steady tone shows as a click. If you still hear a drop, it is probably the audio device, which the Server check points at (#59).
+
 ## 0.32.0 (2026-12-08)
 - Console links: each channel row now shows the name the console gives it ("1  Kick", "MIX 1  Vocal Bus"), on Native and LiveRack Client. LiveRack asks a Yamaha or X32 console for the names when it connects, and the grid follows when you rename a channel on the console. A channel with no name shows just its number. DM7 names use the same request as the CL/QL and haven't been seen on a real DM7 yet (#53).
 - Console links: each rack's name now sits over its own column. In 0.31.0 every name was one column too far to the left, so the first hung over empty space and the last column had none (#70).

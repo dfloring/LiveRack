@@ -27,6 +27,10 @@ public:
     // A plugin was dragged to (toRack, insertion index); copy = Option held
     std::function<void (int fromRack, int fromSlot, int toRack, int toIndex, bool copy)> onSlotDropped;
 
+    // A rack was dragged by its header to this gap in the shown list (0..N).
+    // Only offered on a page; on All the view shows a hint and does not drag.
+    std::function<void (int rack, int toIndex)> onRackMoved;
+
     // Wrap racks into rows when the view is tall enough (each row keeps
     // room for about six plugins)
     void setStackRows (bool);

@@ -275,6 +275,58 @@ public:
         return std::find (ids.begin(), ids.end(), getRackConfig (rack).id) != ids.end();
     }
 
+    // Move a rack within the current page's order. toIndex is a gap in the
+    // visible list (0..N, before taking the rack out). Only the page's list
+    // changes: ids, routing and the other pages stay. False if nothing moved
+    // (All, no such rack, dropped in place).
+    bool moveRackOnPage (int rack, int toIndex)
+    {
+        const int page = getCurrentPage();
+        auto pages = getPages();
+        if (! juce::isPositiveAndBelow (page, (int) pages.size()) || ! juce::isPositiveAndBelow (rack, getNumRacks()))
+            return false;
+
+        std::vector<int> visibleIds;
+        for (int r : getVisibleRacks())
+            if (juce::isPositiveAndBelow (r, getNumRacks()))
+                visibleIds.push_back (getRackConfig (r).id);
+
+        auto& ids = pages[(size_t) page].rackIds;
+        if (! moveIdInOrder (ids, visibleIds, getRackConfig (rack).id, toIndex))
+            return false;
+
+        setPages (std::move (pages));
+        return true;
+    }
+
+    // The pure part of moveRackOnPage: `ids` is the page's list (it may hold
+    // ids of racks that are gone), `visibleIds` the ones shown, in order.
+    static bool moveIdInOrder (std::vector<int>& ids, const std::vector<int>& visibleIds, int id, int toIndex)
+    {
+        const auto from = std::find (visibleIds.begin(), visibleIds.end(), id) - visibleIds.begin();
+        if (from >= (std::ptrdiff_t) visibleIds.size() || toIndex < 0 || toIndex > (int) visibleIds.size())
+            return false;
+
+        const int to = toIndex > (int) from ? toIndex - 1 : toIndex;
+        if (to == (int) from)
+            return false;
+
+        std::vector<int> rest = visibleIds;
+        rest.erase (rest.begin() + from);
+
+        ids.erase (std::remove (ids.begin(), ids.end(), id), ids.end());
+
+        // Land before the rack now at `to`, or after the last shown one
+        std::ptrdiff_t at = (std::ptrdiff_t) ids.size();
+        if (to < (int) rest.size())
+            at = std::find (ids.begin(), ids.end(), rest[(size_t) to]) - ids.begin();
+        else if (! rest.empty())
+            at = std::find (ids.begin(), ids.end(), rest.back()) - ids.begin() + 1;
+
+        ids.insert (ids.begin() + at, id);
+        return true;
+    }
+
     //==========================================================================
     // Plugins: the scanned list, and scanning
     virtual void refreshKnownPlugins() = 0;            // a server is asked again; a change message follows
