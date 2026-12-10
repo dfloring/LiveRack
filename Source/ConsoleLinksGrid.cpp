@@ -37,7 +37,7 @@ public:
     void rebuild()
     {
         racks.clear();
-        if (owner.allRacks)
+        if (allRacksFilter)
             for (int r = 0; r < owner.engine.getNumRacks(); ++r)
                 racks.push_back (r);
         else
@@ -151,7 +151,7 @@ ConsoleLinksGrid::ConsoleLinksGrid (LiveConnection& e) : engine (e)
 
     addAndMakeVisible (allRacksButton);
     allRacksButton.setClickingTogglesState (true);
-    allRacksButton.onClick = [this] { allRacks = allRacksButton.getToggleState(); refresh(); };
+    allRacksButton.onClick = [this] { allRacksFilter = allRacksButton.getToggleState(); refresh(); };
 
     help.setColour (juce::Label::textColourId, Theme::textDim);
     help.setFont (juce::FontOptions (Theme::fontBody));
@@ -253,6 +253,7 @@ void ConsoleLinksGrid::refresh()
         consoleTabs[i]->setToggleState (i == console, juce::dontSendNotification);
     }
 
+    allRacksButton.setToggleState (allRacksFilter, juce::dontSendNotification);   // the Latency groups tab shares it
     names = engine.getNumConsoles() > 0 ? engine.getConsole (console).channelNames : juce::StringArray();
     layout = engine.getNumConsoles() > 0 ? ConsoleLink::layoutFor (engine.getConsole (console).settings.type)
                                          : ConsoleLink::Layout();

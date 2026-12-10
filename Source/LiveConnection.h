@@ -140,6 +140,15 @@ public:
     virtual int getStereoPoint (int rack) = 0;             // slot index, -1 = none
     virtual double getRackTotalLatencyMs (int rack) = 0;
     virtual double getGroupLatencyMs (int group) = 0;
+    virtual double getRackOwnLatencyMs (int rack) = 0;      // the plugins' own, without group padding
+    virtual juce::String getLatencyGroupName (int group) = 0;   // group 1..8, empty = no name
+    // "Group B" or "Group B - Drums": the letter comes first so a menu never depends on the name
+    juce::String groupLabel (int group)
+    {
+        auto s = "Group " + RackConfig::groupName (group);
+        const auto n = getLatencyGroupName (group);
+        return n.isEmpty() ? s : s + " - " + n;
+    }
     virtual int getNumDrivers() = 0;
     virtual LiveDriver getDriver (int driver) = 0;
 
@@ -177,6 +186,7 @@ public:
     virtual void setRackBypassed (int rack, bool) = 0;
     virtual void setRackRecallSafe (int rack, bool) = 0;
     virtual void setRackLatencyGroup (int rack, int group) = 0;
+    virtual void setLatencyGroupName (int group, const juce::String&) = 0;
     virtual void setRackColour (int rack, int colourIndex) = 0;
     // Which console channel(s) select this rack (1-based, 0 = none; the second is a stereo rack's right side)
     virtual void setRackConsoleLinks (int rack, int console, int channel, int channel2) = 0;
@@ -510,6 +520,8 @@ public:
     int getStereoPoint (int r) override              { return engine.getStereoPoint (r); }
     double getRackTotalLatencyMs (int r) override    { return engine.getRackTotalLatencyMs (r); }
     double getGroupLatencyMs (int g) override        { return engine.getGroupLatencyMs (g); }
+    double getRackOwnLatencyMs (int r) override      { return engine.getRackOwnLatencyMs (r); }
+    juce::String getLatencyGroupName (int g) override { return engine.getLatencyGroupName (g); }
     int getNumDrivers() override                     { return engine.getNumDrivers(); }
     std::vector<int> getVisibleRacks() override      { return engine.getVisibleRacks(); }
     float getRackLoad (int r) override               { return engine.getRackLoad (r).peak; }
@@ -541,6 +553,7 @@ public:
     void setRackBypassed (int r, bool b) override              { engine.setRackBypassed (r, b); }
     void setRackRecallSafe (int r, bool b) override            { engine.setRackRecallSafe (r, b); }
     void setRackLatencyGroup (int r, int g) override           { engine.setRackLatencyGroup (r, g); }
+    void setLatencyGroupName (int g, const juce::String& n) override { engine.setLatencyGroupName (g, n); }
     void setRackColour (int r, int c) override                 { engine.setRackColour (r, c); }
     void setRackConsoleLinks (int r, int console, int ch, int ch2) override
     {

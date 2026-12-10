@@ -15,6 +15,9 @@ public:
 
     void refresh();
 
+    // "All racks" or this page's racks: one setting for the Console links and Latency groups tabs, kept while the app runs
+    static inline bool allRacksFilter = false;
+
     // What a click on a cell does (also used by the tests)
     void toggleLink (int rack, int channel);
 
@@ -39,7 +42,6 @@ private:
     LiveConnection& engine;
     int console = 0;
     ConsoleLink::Layout layout;   // the channels the shown console has
-    bool allRacks = false;
     juce::StringArray names; // the console's channel names, index 0 = channel 1
     int highlighted = 0;     // the channel last selected on the console
     juce::String message;    // shown instead of the grid, if any

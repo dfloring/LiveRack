@@ -142,7 +142,7 @@ public:
                 const bool band = (i / 8) % 2 == 0;
                 const bool cross = isSel || i == selColumn;
 
-                g.setColour (cross ? juce::Colour (0xff1f2d3e) : band ? Theme::panel : juce::Colour (0xff191c20));
+                g.setColour (cross ? juce::Colour (0xff1f2d3e) : band ? Theme::panel : Theme::background);
                 g.fillRect (cell.reduced (0, 1).withTrimmedRight (1));
 
                 const bool on = onThisDriver && patched == ch;
