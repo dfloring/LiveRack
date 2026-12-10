@@ -227,6 +227,7 @@ def scenarios():
           server={"open": "demo"}, duration=70, done=r"WEB errors:",
           helpers=[(7.0, [sys.executable, os.path.join(HERE, "ipad_page.py")])],
           expect=[r"WEB live socket open: True strips: 7", r"WEB bypass via live: True button: BYPASSED",
+                  r"WEB tap survives an early state without a view: True", r"WEB sheet still open after the grace period: True",
                   r"WEB view over live: DemoCompressor params 3 plugin window shown: gui show",
                   r"WEB edit: add-plugin buttons 7 drivers in state 1", r"WEB theme matches Theme.h: True", r"WEB errors: \[\]"]),
 

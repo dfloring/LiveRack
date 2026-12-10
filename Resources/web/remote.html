@@ -208,6 +208,8 @@
 <script>
 const $ = (id) => document.getElementById(id);
 let state = null, view = null;            // view = [rack, slot] of the open plugin
+let viewTapped = 0;                       // when it was tapped: a state with no view right after is just the server catching up (#90)
+const VIEW_GRACE_MS = 1000;
 let paramKey = '', touching = {};         // param index -> time of last touch
 let lastOk = 0;
 
@@ -313,7 +315,7 @@ function renderParams() {
   if (v && view && (v.rack !== view[0] || v.slot !== view[1])) v = null; // from before this plugin was tapped
   if (gui && gui.app !== undefined) { $('sheet').classList.remove('show'); return; }   // another app's window is open
   if (!view) { $('sheet').classList.remove('show'); if (gui) closeGui(); return; }
-  if (!v) { if (!gui) $('sheet').classList.remove('show'); return; }
+  if (!v) { if (!gui && Date.now() - viewTapped >= VIEW_GRACE_MS) $('sheet').classList.remove('show'); return; }
   if (gui) {
     $('sheet').classList.remove('show');
     $('gtitle').innerHTML = `<span>${esc(v.rackName)} &rsaquo;</span> ${esc(v.name)}`;
@@ -394,7 +396,8 @@ function gotState(next, asked) {
   state = next;
   lastOk = Date.now();
   // The plugin may have moved or gone
-  if (view && view.join(':') === asked && !state.view) view = null;
+  // (not within a second of the tap: the server may answer before it has applied the select, #90)
+  if (view && view.join(':') === asked && !state.view && Date.now() - viewTapped >= VIEW_GRACE_MS) view = null;
   render();
 }
 
@@ -472,6 +475,7 @@ document.addEventListener('click', (e) => {
     const [r, s] = t.dataset.open.split(':').map(Number);
     if (gui) closeGui();
     view = [r, s];
+    viewTapped = Date.now();
     paramKey = '';
     $('filter').value = '';
     post({ cmd: 'select', rack: r, slot: s });
@@ -897,7 +901,7 @@ function slotSheet(r, s) {
     if (act === 'up')     post({ cmd: 'movePlugin', rack: r, slot: s, to: s - 1 });
     if (act === 'down')   post({ cmd: 'movePlugin', rack: r, slot: s, to: s + 1 });
     if (act === 'remove') post({ cmd: 'removePlugin', rack: r, slot: s });
-    if (act === 'sliders') { closeSheet(); view = [r, s]; paramKey = ''; $('filter').value = ''; post({ cmd: 'select', rack: r, slot: s }); return; }
+    if (act === 'sliders') { closeSheet(); view = [r, s]; viewTapped = Date.now(); paramKey = ''; $('filter').value = ''; post({ cmd: 'select', rack: r, slot: s }); return; }
     closeSheet();
   };
 }
