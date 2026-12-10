@@ -110,7 +110,7 @@ def scenarios():
                   r"BYPASSFADE block 64: wet [\d.]+ dry [\d.]+ \(expect different: 1\), step on bypass 1 on un-bypass 1 \(expect 1, 1\), ends dry 1 back to wet 1 \(expect 1, 1\)"]),
         S("palette", "16 rack colours: distinct and readable, the old eight keep their place, Automatic stays on the first eight",
           server={"open": "palette"}, duration=6,
-          expect=[r"PALETTE count 16 distinct 16 names 1 worst contrast vs ink ok blue 2F8CFF silver CFD6DE auto rack 9 -> 1 rack 3 -> 3 chosen 12 -> 12 strip 101316 meter 07080A"]),
+          expect=[r"PALETTE count 16 distinct 16 names 1 worst contrast vs ink ok blue 2F8CFF silver CFD6DE auto rack 9 -> 1 rack 3 -> 3 chosen 12 -> 12 strip 0A0C0E meter 040506 layers ordered 1 backdrop 030304 background 060708 panel 0B0D0F raised 13161A"]),
         S("rack-order", "Dragging a rack changes the order of the current page only: the move, All and bad racks do nothing, other pages untouched",
           server={"open": "rackorder"}, duration=6,
           expect=[r"RACKORDER first to last: moved 2,3,4,1, last to first: moved 4,1,2,3, in place: same 1,2,3,4, / same 1,2,3,4, stale id kept: moved 1,9,3,2, unknown rack: same 1,2, gap out of range: same 1,2,",

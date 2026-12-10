@@ -1017,6 +1017,7 @@ struct PreviewHooks
                 auto lin = [] (float v) { return v <= 0.03928f ? v / 12.92f : std::pow ((v + 0.055f) / 1.055f, 2.4f); };
                 return 0.2126f * lin (c.getFloatRed()) + 0.7152f * lin (c.getFloatGreen()) + 0.0722f * lin (c.getFloatBlue());
             };
+            auto lumOf = lum;
             const float inkLum = lum (Theme::inkOnLit);
             float worst = 100.0f;
             std::set<juce::uint32> seen;
@@ -1036,7 +1037,12 @@ struct PreviewHooks
                       << " auto rack 9 -> " << cfg.effectiveColour (9) << " rack 3 -> " << cfg.effectiveColour (3)
                       << " chosen 12 -> " << ([&] { RackConfig c2; c2.colourIndex = 12; return c2.effectiveColour (2); })()
                       << " strip " << Theme::strip.toDisplayString (false) << " meter " << Theme::meterBack.toDisplayString (false)
-                      << " (expect 16, 16, 1, ok, 2F8CFF, CFD6DE, 1, 3, 12, 101316, 07080A)" << std::endl;
+                      << " layers ordered " << (lumOf (Theme::backdrop) < lumOf (Theme::background) && lumOf (Theme::background) < lumOf (Theme::panel)
+                                               && lumOf (Theme::panel) < lumOf (Theme::raised) && lumOf (Theme::background) < lumOf (Theme::strip)
+                                               && lumOf (Theme::meterBack) < lumOf (Theme::strip))
+                      << " backdrop " << Theme::backdrop.toDisplayString (false) << " background " << Theme::background.toDisplayString (false)
+                      << " panel " << Theme::panel.toDisplayString (false) << " raised " << Theme::raised.toDisplayString (false)
+                      << " (expect 16, 16, 1, ok, 2F8CFF, CFD6DE, 1, 3, 12, 0A0C0E, 040506, 1, 030304, 060708, 0B0D0F, 13161A)" << std::endl;
         }
         if (open == "rackorder")
         {

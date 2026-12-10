@@ -606,7 +606,7 @@ public:
         }
         else
         {
-            g.setColour (on ? onColour : juce::Colour (0xff22262b));
+            g.setColour (on ? onColour : Theme::raised);
             g.fillRoundedRectangle (r, 5.0f);
             if (! on)
             {
