@@ -64,6 +64,7 @@ target_sources(LiveRack PRIVATE
     Source/Shortcuts.cpp
     Source/WebRemote.cpp
     Source/SocketUtil.cpp
+    Source/AddRacksDialog.cpp
     Source/PluginViewCapture.cpp
     Source/PluginViewCaptureWindows.cpp)
 
