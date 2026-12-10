@@ -28,6 +28,14 @@ struct LiveSlot
     bool isolated = false;      // runs in its own process
 };
 
+// A plugin's side chain input, as the plugin panel shows it
+struct LiveSidechain
+{
+    bool available = false;     // the plugin has a side chain input
+    int driver = 0, input = -1; // the source: a driver's input channel (0-based), -1 = off
+    bool resolved = false;      // the source is on the rack's own driver and the plugin took the bus
+};
+
 // An audio driver, as the routing screen needs it
 struct LiveDriver
 {
@@ -185,6 +193,8 @@ public:
     virtual void setRackName (int rack, const juce::String&) = 0;
     virtual void setRackRouting (int rack, int driver, const int inputs[2], const int outputs[2]) = 0;   // channels 0-based, -1 = unpatched
     virtual void setSlotBypassed (int rack, int slot, bool) = 0;
+    virtual LiveSidechain getSlotSidechain (int rack, int slot) = 0;
+    virtual void setSlotSidechain (int rack, int slot, int driver, int input) = 0;   // input -1 = off
 
     // A plugin parameter (MIDI controllers): 0-1, or flip it between off and on
     virtual void setParameter (int rack, int slot, int index, float value) = 0;
@@ -555,6 +565,12 @@ public:
     }
     void setRackName (int r, const juce::String& n) override   { engine.setRackName (r, n); }
     void setSlotBypassed (int r, int s, bool b) override       { engine.setSlotBypassed (r, s, b); }
+    LiveSidechain getSlotSidechain (int r, int s) override
+    {
+        const auto sc = engine.getSlotSidechain (r, s);
+        return { sc.available, sc.driver, sc.input, sc.resolved };
+    }
+    void setSlotSidechain (int r, int s, int driver, int input) override { engine.setSlotSidechain (r, s, driver, input); }
 
     void setParameter (int r, int s, int index, float value) override
     {

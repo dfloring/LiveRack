@@ -1227,7 +1227,9 @@ void IsolatedPlugin::requestLayout (int ins, int outs, bool sidechain)
     o.writeBool (wantedSidechain);
 
     juce::MemoryBlock reply;
-    int gotIns = wantedIns, gotOuts = wantedOuts, gotSc = 0;
+    // If the helper doesn't answer, keep the side chain bus on when it's wanted, so the host
+    // layout matches the one the helper gets when it is restarted
+    int gotIns = wantedIns, gotOuts = wantedOuts, gotSc = wantedSidechain ? 2 : 0;
 
     if (request (msgLayout, o.getMemoryBlock(), reply, 10000))
     {

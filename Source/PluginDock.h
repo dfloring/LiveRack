@@ -64,6 +64,9 @@ private:
 
     void rebuildTabs();
     void updateHeader();
+    void updateSidechain();
+    void pickSidechain();
+    juce::String tabText (int s, int percent);
     void layoutEditor();
     void componentMovedOrResized (juce::Component&, bool wasMoved, bool wasResized) override;
 
@@ -80,7 +83,9 @@ private:
     juce::AudioProcessor* tooBig = nullptr;  // doesn't fit and can't resize: not shown here
     juce::String message;
 
-    juce::Rectangle<int> headerArea, meterArea;
+    juce::Rectangle<int> headerArea, meterArea, sidechainArea;
+    bool sidechainShown = false;   // the shown plugin has a side chain input (or a leftover source)
+    juce::TextButton sidechainPicker, sidechainClear { "x" };
     Theme::IconButton prevRackButton { "Previous rack", "prev", "Previous rack" },
                       nextRackButton { "Next rack", "next", "Next rack" };
     juce::TextButton rackBypassButton { "Rack Bypass" }, bypassButton { "Bypass" },

@@ -412,6 +412,29 @@ void RemoteConnection::setSlotBypassed (int rack, int slot, bool b)
     sendCommand (c);
 }
 
+LiveSidechain RemoteConnection::getSlotSidechain (int rack, int slot)
+{
+    LiveSidechain sc;
+    const auto v = at (rackInfo (rack)["sidechain"], slot);   // older servers don't send it: no side chain
+    if (v.isObject())
+    {
+        sc.available = (bool) v["available"];
+        sc.driver = (int) v["driver"];
+        sc.input = v.hasProperty ("input") ? (int) v["input"] : -1;
+        sc.resolved = (bool) v["resolved"];
+    }
+    return sc;
+}
+
+void RemoteConnection::setSlotSidechain (int rack, int slot, int driver, int input)
+{
+    auto c = command ("slotSidechain", rack);
+    c.getDynamicObject()->setProperty ("slot", slot);
+    c.getDynamicObject()->setProperty ("driver", driver);
+    c.getDynamicObject()->setProperty ("input", input);
+    sendCommand (c);
+}
+
 //==============================================================================
 // Snapshots
 namespace
