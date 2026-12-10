@@ -9,6 +9,7 @@ once it has proven itself (Actions > Promote to stable). Services run stable.
 
 ## Unreleased
 
+- Look: the backgrounds are about two steps darker again (screens, rack strips, meters, menus and the iPad page), so the vivid rack colours stand out more. The colours themselves, the 16-colour choice and the text colours are unchanged. The iPad page now uses exactly the same greys and blue as the app (#54).
 - The guide now says that changing the buffer size, rate or device gives a short gap in that driver's audio (the device is closed and reopened, and the plugins are set up again), so do it outside a service. I looked for a way to hide it and found none that is safe: nothing can play while the device is closed (#58).
 - Bypassing or un-bypassing a rack no longer clicks: the sound now moves between the plugins and the plain input over 5 ms instead of switching in one sample. A plugin that was off now also starts from silence in its delay, not old audio. Found by reading the code: the switch was instant, which a steady tone shows as a click. If you still hear a drop, it is probably the audio device, which the Server check points at (#59).
 ## 0.32.0 (2026-12-08)

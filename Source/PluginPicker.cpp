@@ -5,7 +5,7 @@ namespace
 {
     const juce::Colour accent    { 0xff4a90d9 };
     const juce::Colour starOn    { 0xffe8c13a };
-    const juce::Colour panelBack { 0xff1f2328 };
+    const juce::Colour panelBack { 0xff181c20 };
 
     juce::Colour categoryColour (int c)
     {
@@ -26,7 +26,7 @@ namespace
             const bool on = getToggleState();
             const auto col = categoryColour (category);
 
-            g.setColour (on ? col.withAlpha (0.18f) : juce::Colour (0xff1d2126).brighter (over ? 0.06f : 0.0f).brighter (down ? 0.1f : 0.0f));
+            g.setColour (on ? col.withAlpha (0.18f) : Theme::raised.brighter (over ? 0.06f : 0.0f).brighter (down ? 0.1f : 0.0f));
             g.fillRoundedRectangle (r, 10.0f);
             g.setColour (on ? col : juce::Colour (0xff2f353c));
             g.drawRoundedRectangle (r, 10.0f, on ? 2.0f : 1.0f);
@@ -421,7 +421,7 @@ bool PluginPicker::keyPressed (const juce::KeyPress& key, juce::Component*)
 
 void PluginPicker::paint (juce::Graphics& g)
 {
-    g.setColour (juce::Colour (0xff16191c));
+    g.setColour (Theme::panel);
     g.fillRoundedRectangle (getLocalBounds().toFloat(), 14.0f);
     g.setColour (juce::Colour (0xff2f353c));
     g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (0.5f), 14.0f, 1.0f);

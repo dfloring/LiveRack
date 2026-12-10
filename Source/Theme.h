@@ -7,14 +7,14 @@ namespace Theme
 {
     // Calm greys; colour only where it means something: accent = selected /
     // on, amber = bypass, red = clip, green = healthy
-    const juce::Colour background { 0xff0a0c0e };
-    const juce::Colour panel      { 0xff111417 };
-    const juce::Colour raised     { 0xff1b1f24 };
-    const juce::Colour well       { 0xff0c0e10 };   // sunken group behind toolbar buttons
-    const juce::Colour border     { 0xff262b31 };
-    const juce::Colour backdrop   { 0xff050607 };   // behind the screens, darker than background
-    const juce::Colour strip      { 0xff101316 };   // body of a rack strip
-    const juce::Colour meterBack  { 0xff07080a };   // behind the level meters
+    const juce::Colour background { 0xff060708 };
+    const juce::Colour panel      { 0xff0b0d0f };
+    const juce::Colour raised     { 0xff13161a };
+    const juce::Colour well       { 0xff08090a };   // sunken group behind toolbar buttons
+    const juce::Colour border     { 0xff20252a };
+    const juce::Colour backdrop   { 0xff030304 };   // behind the screens, darker than background
+    const juce::Colour strip      { 0xff0a0c0e };   // body of a rack strip
+    const juce::Colour meterBack  { 0xff040506 };   // behind the level meters
     const juce::Colour inkOnLit   { 0xff101214 };   // text and icons on a lit (coloured) button
     const juce::Colour text       { 0xffe8eaed };
     const juce::Colour textDim    { 0xff9aa3ad };
@@ -151,7 +151,7 @@ namespace Theme
     public:
         LookAndFeel()
         {
-            setColourScheme ({ 0xff1d2126, 0xff16191c, 0xff1d2126, 0xff3a4048, 0xffe6e8eb,
+            setColourScheme ({ 0xff13161a, 0xff0e1013, 0xff13161a, 0xff2c3238, 0xffe6e8eb,
                                0xff4a90d9, 0xffffffff, 0xff2f5f94, 0xffe6e8eb });
 
             setColour (juce::ResizableWindow::backgroundColourId, background);
@@ -164,7 +164,7 @@ namespace Theme
             setColour (juce::TextEditor::focusedOutlineColourId, accent);
             setColour (juce::ComboBox::backgroundColourId, raised);
             setColour (juce::ComboBox::outlineColourId, border);
-            setColour (juce::PopupMenu::backgroundColourId, juce::Colour (0xff22262b));
+            setColour (juce::PopupMenu::backgroundColourId, juce::Colour (0xff181c20));
             setColour (juce::PopupMenu::highlightedBackgroundColourId, accentDeep);
             setColour (juce::ListBox::backgroundColourId, panel);
             setColour (juce::Label::textColourId, text);
