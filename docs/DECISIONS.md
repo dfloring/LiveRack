@@ -3,6 +3,16 @@
 Lasting choices and why, newest first. Add one when you decide something a
 future change might otherwise undo. Format: what, why, what it costs.
 
+## 2026-12-10: A side chain that can't be switched off
+A plugin's side chain bus is turned on only when the rack has a source for it;
+with no source it gets silence, never input 1. Some plugins say their side
+chain bus can't be switched off. In the Linux test setup such a test plugin
+loads with the bus off even when no source is set; the output is still right
+(silence on the key, correct sum with a source). **Why we accepted it:** four
+debug rounds showed no wrong sound, only the bus state, and the host handles it.
+**Cost:** not checked on a real plugin of that kind; if one misbehaves on the
+rig with no source set, open an issue with the plugin's name.
+
 ## 2026-11-20: Weekend freeze paused
 The Friday-to-Sunday freeze on promotions and rig updates is not applied for
 now. **Why:** the owner isn't worried about it at the moment and expects to
