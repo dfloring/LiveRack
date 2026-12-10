@@ -29,16 +29,14 @@ async def main():
         s = await st(); print("WEB bypass via live:", s["racks"][1]["bypass"], "button:", await pg.locator("[data-bypass='1']").inner_text())
         await pg.locator("[data-bypass='1']").click()
         await pg.wait_for_function("document.querySelector(\"[data-bypass='1']\").innerText.trim() !== 'BYPASSED'", timeout=10000)
-        # open a plugin's sliders (view query over live). Wait for the view to arrive; a state
-        # that was already in flight when the plugin was tapped can close it again (the page
-        # drops the view it asked for), so tap again rather than guess a time.
-        for _ in range(3):
-            await pg.locator("[data-open='0:1']").click()
-            try:
-                await pg.wait_for_function("state.view && state.view.name && document.getElementById('gui').className.includes('show')", timeout=8000)
-                break
-            except Exception:
-                pass
+        # Tap a plugin. Right after the tap, hand the page a state with no view, as if the server
+        # answered before it applied the select (#90): the page must keep the view, not close it.
+        await pg.locator("[data-open='0:1']").click()
+        await pg.evaluate("gotState(Object.assign({}, state, {view: undefined}), '0:1')")
+        print("WEB tap survives an early state without a view:", await pg.evaluate("!!view && view.join(':') === '0:1'"))
+        await pg.wait_for_function("state.view && state.view.name && document.getElementById('gui').className.includes('show')", timeout=8000)
+        await pg.wait_for_timeout(1500)
+        print("WEB sheet still open after the grace period:", await pg.evaluate("!!state.view && document.getElementById('gui').className.includes('show')"))
         print("WEB view over live:", await pg.evaluate("state.view && state.view.name"), "params", await pg.evaluate("state.view && state.view.params.length"),
               "plugin window shown:", await pg.evaluate("document.getElementById('gui').className"))
         # edit mode still lists shows/drivers over live
