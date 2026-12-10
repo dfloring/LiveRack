@@ -183,6 +183,61 @@ struct PreviewHooks
                                  &c, &c, now, p.toFloat(), now, clicks, false);
     }
 
+    // "Add several racks": the names box parsing, where the racks land, which page, what is selected
+    static void addRacksTest (MainComponent& m)
+    {
+        auto show = [] (const std::vector<AddRacks::NewRack>& v)
+        {
+            juce::StringArray s;
+            for (auto& r : v) s.add (r.name + (r.stereo ? ":st" : ""));
+            return s.joinIntoString ("|");
+        };
+        std::cerr << "ADDRACKS parse '" << show (AddRacks::parse ("Kick\n\nSnare /st\nKeys /m\nA /stage\nB/st\n\n \n", false, 0, 7))
+                  << "' (expect 'Kick|Rack 9|Snare:st|Keys|A /stage|B/st')" << std::endl;
+        std::cerr << "ADDRACKS parse default stereo '" << show (AddRacks::parse ("Pad\nBass /m", true, 0, 0)) << "' (expect 'Pad:st|Bass')" << std::endl;
+        std::cerr << "ADDRACKS parse count above lines '" << show (AddRacks::parse ("a\nb", false, 5, 0)) << "' (expect 'a|b|Rack 3|Rack 4|Rack 5')" << std::endl;
+        std::cerr << "ADDRACKS parse nothing '" << show (AddRacks::parse ("", false, 1, 2)) << "' (expect 'Rack 3')" << std::endl;
+        juce::String forty;
+        for (int i = 0; i < 40; ++i) forty << "r" << i << "\n";
+        std::cerr << "ADDRACKS parse 40 lines: " << AddRacks::parse (forty, false, 0, 0).size() << " racks (expect 32)" << std::endl;
+        std::cerr << "ADDRACKS parse long name: " << AddRacks::parse (juce::String::repeatedString ("x", 50), false, 0, 0)[0].name.length() << " characters (expect 32)" << std::endl;
+        {
+            std::vector<AddRacks::NewRack> v (3);
+            v[1].stereo = true;
+            const auto f = AddRacks::firstChannels (8, v);
+            std::cerr << "ADDRACKS layout " << f[0] << " " << f[1] << " " << f[2] << " (expect 8 9 11), '" << AddRacks::summary (8, v).toStdString() << "'" << std::endl;
+        }
+
+        // The dialog: typing sets the count and the summary
+        {
+            AddRacksDialog d (m.live);
+            d.setNames ("Kick\nSnare\nOH /st");
+            std::cerr << "ADDRACKS dialog: racks " << d.currentRacks().size() << " can add " << d.canAdd() << " (expect 3, 1)" << std::endl;
+        }
+
+        // On a page: the racks join it; on All: no page
+        const int before = m.engine.getNumRacks();
+        const int next = AddRacks::nextFreeChannel (m.engine);
+        std::vector<RackPage> pages (1);
+        pages[0].name = "Test page";
+        m.engine.setPages (pages);
+        m.engine.setCurrentPage (0);
+        m.addRacks (AddRacks::parse ("Kick\nSnare /st\nTom", false, 0, before));
+        bool allOnPage = true;
+        for (int i = before; i < before + 3; ++i) allOnPage = allOnPage && m.engine.isRackOnPage (i, 0);
+        const auto k = m.engine.getRackConfig (before), s = m.engine.getRackConfig (before + 1), t = m.engine.getRackConfig (before + 2);
+        const bool channelsOk = k.input[0] == next && s.input[0] == next + 1 && s.input[1] == next + 2 && t.input[0] == next + 3;
+        std::cerr << "ADDRACKS on a page: racks +" << m.engine.getNumRacks() - before << " names '" << k.name << "," << s.name << "," << t.name << "' stereo "
+                  << k.stereo << s.stereo << t.stereo << " channels ok " << channelsOk << " all on the page " << allOnPage
+                  << " selected first " << (m.selectedRack == before) << " (expect +3, 'Kick,Snare,Tom', 010, 1, 1, 1)" << std::endl;
+
+        m.engine.setCurrentPage (-1);
+        const int n2 = m.engine.getNumRacks();
+        m.addRacks (AddRacks::parse ("Overhead /st", false, 0, n2));
+        std::cerr << "ADDRACKS on All: on a page " << m.engine.isRackOnPage (n2, 0) << " stereo " << m.engine.getRackConfig (n2).stereo
+                  << " channel ok " << (m.engine.getRackConfig (n2).input[0] == next + 4) << " (expect 0, 1, 1)" << std::endl;
+    }
+
     static void overviewTest (MainComponent& m)
     {
         if (auto* top = m.getTopLevelComponent())
@@ -872,6 +927,7 @@ struct PreviewHooks
                 juce::Timer::callAfterDelay (2000, [] { if (AppMode::switchTo != nullptr) AppMode::switchTo (true); });
         }
         if (open == "overview") overviewTest (m);
+        if (open == "addracks") addRacksTest (m);
         if (open == "remoterouting") openRemoteRouting (m);
         if (open == "consolelinks") consoleLinksTest (m);
         if (open == "remotedevices") openRemoteDevices (m);

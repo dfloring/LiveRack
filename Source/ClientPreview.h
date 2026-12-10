@@ -301,6 +301,24 @@ struct ClientPreview
             v.send (makeCmd ("addPlugin", { { "rack", 0 }, { "key", "no such plugin" } }));
             v.send (makeCmd ("addPlugin", { { "rack", 0 }, { "id", "id:no such plugin" } }));
         });
+        // Add several racks: one command, every rack named and formatted, the first one selected
+        static int racksBeforeSeveral = -1;
+        at (17000, c, [] (ClientComponent&, View& v)
+        {
+            racksBeforeSeveral = v.live.getNumRacks();
+            v.addSeveralRacks ({ { "Kick", false }, { "Pad", true }, { "Vocal", false } });
+        });
+        at (18500, c, [] (ClientComponent&, View& v)
+        {
+            auto& l = v.live;
+            const int n = racksBeforeSeveral;
+            const int c = l.getRackConfig (n + 1).input[0];
+            std::cerr << "CLIENT add several: racks +" << l.getNumRacks() - n << " names '" << l.getRackConfig (n).name << "," << l.getRackConfig (n + 1).name << ","
+                      << l.getRackConfig (n + 2).name << "' stereo " << l.getRackConfig (n).stereo << l.getRackConfig (n + 1).stereo << l.getRackConfig (n + 2).stereo
+                      << " channels ok " << (l.getRackConfig (n).input[0] == c - 1 && l.getRackConfig (n + 1).input[1] == c + 1 && l.getRackConfig (n + 2).input[0] == c + 2)
+                      << " selected first " << (v.selectedRack == n) << " (expect +3, 'Kick,Pad,Vocal', 010, 1, 1)" << std::endl;
+        });
+
         at (13000, c, [] (ClientComponent&, View& v)
         {
             std::cerr << "CLIENT unknown plugin: slots " << v.live.getNumSlots (0) << " (expect " << slotsBeforeUnknown << ") families "

@@ -1,5 +1,6 @@
 #pragma once
 #include "RackEngine.h"
+#include "AddRacks.h"
 #include "PluginWindow.h"
 #include "PluginViewCapture.h"
 #include "ConsoleLink.h"
@@ -57,6 +58,8 @@ private:
 
     // Racks
     void addRack();
+    void showAddRacksDialog();
+    void addRacks (const std::vector<AddRacks::NewRack>&); // Add several racks: new racks on the next free channels
     void showRackDialog (int rackIndex); // edit name / console channel
     void finishRackDialog (int result, int rackIndex);
     void showRackMenu (int rack);
@@ -208,6 +211,7 @@ private:
                       rackViewButton  { "Rack", "rack", "The selected rack's plugins in the whole window (Esc goes back to Channels)" },
                       windowModeButton { "Two Windows", "windows", "Rack window: the plugin panel in its own window" },
                       stackRowsButton { "Stack Rows", "stack", "Stack racks in rows to fit the window" };
+    juce::ArrowButton addRacksArrow { "Add several racks", 0.25f, Theme::textDim }; // next to Add Rack
     juce::TextButton storeSceneButton { "STORE" }, tapButton { "TAP" };
     std::vector<juce::Rectangle<int>> toolbarGroups;
     static constexpr int toolbarHeight = 72;

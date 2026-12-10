@@ -1,4 +1,5 @@
 #include "MainComponent.h"
+#include "AddRacksDialog.h"
 #include "AppMode.h"
 #include "IsolatedPlugin.h"
 #include "ServerMode.h"
@@ -442,7 +443,7 @@ MainComponent::MainComponent()
                              (juce::Button*) &scanButton, (juce::Button*) &storeSceneButton, (juce::Button*) &addRackButton,
                              (juce::Button*) &windowModeButton, (juce::Button*) &rackViewButton, (juce::Button*) &overviewButton, (juce::Button*) &stackRowsButton, (juce::Button*) &saveButton,
                              (juce::Button*) &loadButton, (juce::Button*) &tapButton, (juce::Button*) &prevSceneButton,
-                             (juce::Button*) &nextSceneButton })
+                             (juce::Button*) &nextSceneButton, (juce::Button*) &addRacksArrow })
         addAndMakeVisible (b);
 
     addAndMakeVisible (*bpmDisplay);
@@ -471,6 +472,8 @@ MainComponent::MainComponent()
     scanButton.onClick       = [this] { toggleTool (pluginsWindow, [this] { showPluginScanner(); }); };
     storeSceneButton.onClick = [this] { showStoreSceneDialog(); };
     addRackButton.onClick    = [this] { addRack(); };
+    addRacksArrow.setTooltip ("Add several racks...");
+    addRacksArrow.onClick    = [this] { showAddRacksDialog(); };
     windowModeButton.onClick = [this] { setTwoWindowMode (! isTwoWindowMode()); };
     overviewButton.onClick   = [this]
     {
@@ -522,6 +525,7 @@ MainComponent::MainComponent()
     strips.onEditRack  = [this] (int r) { showRackDialog (r); };
     strips.onOpenSlot  = [this] (int r, int s) { select (r, s); openInRackView(); };
     strips.onAddRack   = [this] { addRack(); };
+    strips.onAddSeveralRacks = [this] { showAddRacksDialog(); };
     strips.onOpenRouting = [this] (int r) { showRouting (r); };
     strips.onEditConsoleChannel = [this] (int r) { editConsoleChannel (r); };
     strips.onFormatChange = [this] (int r, const RackConfig& c) { changeFormat (r, c); };
@@ -805,7 +809,7 @@ void MainComponent::resized()
     // Views: what the main window shows. Then the rack controls.
     group ({ { &overviewButton, w (overviewButton) }, { &rackViewButton, w (rackViewButton) }, { &devicesButton, w (devicesButton) }, { &routingButton, w (routingButton) },
              { &scanButton, w (scanButton) }, { &scopeButton, w (scopeButton) } });
-    group ({ { &addRackButton, w (addRackButton) }, { &windowModeButton, w (windowModeButton) }, { &stackRowsButton, w (stackRowsButton) } });
+    group ({ { &addRackButton, w (addRackButton) }, { &addRacksArrow, 18 }, { &windowModeButton, w (windowModeButton) }, { &stackRowsButton, w (stackRowsButton) } });
     group ({ { bpmDisplay.get(), 84 }, { &tapButton, 60 } }, true);
 
     statusBar->setBounds (area.removeFromBottom (30));
@@ -1289,14 +1293,7 @@ void MainComponent::refreshPluginList()
 void MainComponent::addRack()
 {
     // Next free channels after the last rack on driver 1, patched in Routing
-    int next = 0;
-    for (int i = 0; i < engine.getNumRacks(); ++i)
-    {
-        const auto c = engine.getRackConfig (i);
-        if (c.driver == 0)
-            for (int ch = 0; ch < c.numChannels(); ++ch)
-                next = juce::jmax (next, c.input[ch] + 1);
-    }
+    const int next = AddRacks::nextFreeChannel (engine);
 
     RackConfig cfg;
     cfg.name = "Rack " + juce::String (engine.getNumRacks() + 1);
@@ -1306,6 +1303,32 @@ void MainComponent::addRack()
     if (engine.getCurrentPage() >= 0)
         engine.setRackOnPage (r, engine.getCurrentPage(), true); // new racks join the page you're on
     select (r, -1);
+}
+
+void MainComponent::addRacks (const std::vector<AddRacks::NewRack>& racks)
+{
+    const auto firsts = AddRacks::firstChannels (AddRacks::nextFreeChannel (engine), racks);
+    int firstNew = -1;
+    for (size_t i = 0; i < racks.size() && i < (size_t) AddRacks::maxRacks; ++i)
+    {
+        RackConfig cfg;
+        cfg.name = racks[i].name;
+        cfg.stereo = racks[i].stereo;
+        cfg.patchContiguous (firsts[i], firsts[i]);
+        const int r = engine.addRack (cfg);
+        if (engine.getCurrentPage() >= 0)
+            engine.setRackOnPage (r, engine.getCurrentPage(), true);
+        if (firstNew < 0)
+            firstNew = r;
+    }
+    if (firstNew >= 0)
+        select (firstNew, -1); // the first new rack, scrolled into view
+}
+
+void MainComponent::showAddRacksDialog()
+{
+    juce::Component::SafePointer<MainComponent> safe (this);
+    AddRacksDialog::show (live, [safe] (std::vector<AddRacks::NewRack> r) { if (safe != nullptr) safe->addRacks (r); });
 }
 
 void MainComponent::showRackDialog (int rackIndex)
@@ -4120,6 +4143,27 @@ bool MainComponent::handleWebEditCommand (const juce::String& cmd, const juce::v
         if (c.hasProperty ("colour"))
             cfg.colourIndex = juce::jlimit (-1, RackStripsView::numColours - 1, (int) c["colour"]);
     };
+
+    if (cmd == "addRacks")
+    {
+        // racks: [{ name, format }], at most 32; same layout as the dialog's summary
+        std::vector<AddRacks::NewRack> racks;
+        if (auto* list = c["racks"].getArray())
+            for (auto& item : *list)
+            {
+                if (racks.size() >= (size_t) AddRacks::maxRacks)
+                    break;
+                AddRacks::NewRack r;
+                r.name = item["name"].toString().trim().substring (0, AddRacks::maxNameLength);
+                if (r.name.isEmpty())
+                    r.name = "Rack " + juce::String (engine.getNumRacks() + (int) racks.size() + 1);
+                r.stereo = item["format"].toString() == "stereo";
+                racks.push_back (r);
+            }
+        addRacks (racks);
+        consoleNote = "Added " + juce::String ((int) racks.size()) + " racks";
+        return true;
+    }
 
     if (cmd == "addRack")
     {
