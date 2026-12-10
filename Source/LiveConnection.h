@@ -28,6 +28,14 @@ struct LiveSlot
     bool isolated = false;      // runs in its own process
 };
 
+// A plugin's side chain input, as the plugin panel shows it
+struct LiveSidechain
+{
+    bool available = false;     // the plugin has a side chain input
+    int driver = 0, input = -1; // the source: a driver's input channel (0-based), -1 = off
+    bool resolved = false;      // the source is on the rack's own driver and the plugin took the bus
+};
+
 // An audio driver, as the routing screen needs it
 struct LiveDriver
 {
@@ -175,6 +183,8 @@ public:
     virtual void setRackName (int rack, const juce::String&) = 0;
     virtual void setRackRouting (int rack, int driver, const int inputs[2], const int outputs[2]) = 0;   // channels 0-based, -1 = unpatched
     virtual void setSlotBypassed (int rack, int slot, bool) = 0;
+    virtual LiveSidechain getSlotSidechain (int rack, int slot) = 0;
+    virtual void setSlotSidechain (int rack, int slot, int driver, int input) = 0;   // input -1 = off
 
     // A plugin parameter (MIDI controllers): 0-1, or flip it between off and on
     virtual void setParameter (int rack, int slot, int index, float value) = 0;
@@ -273,6 +283,58 @@ public:
             return false;
         const auto& ids = pages[(size_t) page].rackIds;
         return std::find (ids.begin(), ids.end(), getRackConfig (rack).id) != ids.end();
+    }
+
+    // Move a rack within the current page's order. toIndex is a gap in the
+    // visible list (0..N, before taking the rack out). Only the page's list
+    // changes: ids, routing and the other pages stay. False if nothing moved
+    // (All, no such rack, dropped in place).
+    bool moveRackOnPage (int rack, int toIndex)
+    {
+        const int page = getCurrentPage();
+        auto pages = getPages();
+        if (! juce::isPositiveAndBelow (page, (int) pages.size()) || ! juce::isPositiveAndBelow (rack, getNumRacks()))
+            return false;
+
+        std::vector<int> visibleIds;
+        for (int r : getVisibleRacks())
+            if (juce::isPositiveAndBelow (r, getNumRacks()))
+                visibleIds.push_back (getRackConfig (r).id);
+
+        auto& ids = pages[(size_t) page].rackIds;
+        if (! moveIdInOrder (ids, visibleIds, getRackConfig (rack).id, toIndex))
+            return false;
+
+        setPages (std::move (pages));
+        return true;
+    }
+
+    // The pure part of moveRackOnPage: `ids` is the page's list (it may hold
+    // ids of racks that are gone), `visibleIds` the ones shown, in order.
+    static bool moveIdInOrder (std::vector<int>& ids, const std::vector<int>& visibleIds, int id, int toIndex)
+    {
+        const auto from = std::find (visibleIds.begin(), visibleIds.end(), id) - visibleIds.begin();
+        if (from >= (std::ptrdiff_t) visibleIds.size() || toIndex < 0 || toIndex > (int) visibleIds.size())
+            return false;
+
+        const int to = toIndex > (int) from ? toIndex - 1 : toIndex;
+        if (to == (int) from)
+            return false;
+
+        std::vector<int> rest = visibleIds;
+        rest.erase (rest.begin() + from);
+
+        ids.erase (std::remove (ids.begin(), ids.end(), id), ids.end());
+
+        // Land before the rack now at `to`, or after the last shown one
+        std::ptrdiff_t at = (std::ptrdiff_t) ids.size();
+        if (to < (int) rest.size())
+            at = std::find (ids.begin(), ids.end(), rest[(size_t) to]) - ids.begin();
+        else if (! rest.empty())
+            at = std::find (ids.begin(), ids.end(), rest.back()) - ids.begin() + 1;
+
+        ids.insert (ids.begin() + at, id);
+        return true;
     }
 
     //==========================================================================
@@ -490,6 +552,12 @@ public:
     }
     void setRackName (int r, const juce::String& n) override   { engine.setRackName (r, n); }
     void setSlotBypassed (int r, int s, bool b) override       { engine.setSlotBypassed (r, s, b); }
+    LiveSidechain getSlotSidechain (int r, int s) override
+    {
+        const auto sc = engine.getSlotSidechain (r, s);
+        return { sc.available, sc.driver, sc.input, sc.resolved };
+    }
+    void setSlotSidechain (int r, int s, int driver, int input) override { engine.setSlotSidechain (r, s, driver, input); }
 
     void setParameter (int r, int s, int index, float value) override
     {

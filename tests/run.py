@@ -54,12 +54,13 @@ class Proc:
 
 class Scenario:
     def __init__(self, name, description, server=None, client=None, helpers=(), duration=12, expect=(), optional=(),
-                 actions=(), plugins_in_home=False, home_files=None):
+                 actions=(), plugins_in_home=False, home_files=None, done=None):
         self.name, self.description = name, description
         self.server = server          # dict: open mode + extra env, or None
         self.client = client          # dict: test name + args, or None
         self.helpers = helpers        # (delay s, ["cmd", ...]) run alongside
-        self.duration = duration
+        self.duration = duration      # the most it may run
+        self.done = done              # regex: stop early once the server log has it (instead of waiting a fixed time)
         self.expect = expect          # regexes that must appear
         self.optional = optional      # regexes that should appear (warn only: network-dependent)
         self.actions = actions        # (at s, "stop-server" | "start-server")
@@ -99,6 +100,10 @@ def scenarios():
         S("palette", "16 rack colours: distinct and readable, the old eight keep their place, Automatic stays on the first eight",
           server={"open": "palette"}, duration=6,
           expect=[r"PALETTE count 16 distinct 16 names 1 worst contrast vs ink ok blue 2F8CFF silver CFD6DE auto rack 9 -> 1 rack 3 -> 3 chosen 12 -> 12 strip 0A0C0E meter 040506 layers ordered 1 backdrop 030304 background 060708 panel 0B0D0F raised 13161A"]),
+        S("rack-order", "Dragging a rack changes the order of the current page only: the move, All and bad racks do nothing, other pages untouched",
+          server={"open": "rackorder"}, duration=6,
+          expect=[r"RACKORDER first to last: moved 2,3,4,1, last to first: moved 4,1,2,3, in place: same 1,2,3,4, / same 1,2,3,4, stale id kept: moved 1,9,3,2, unknown rack: same 1,2, gap out of range: same 1,2,",
+                  r"RACKORDER on All moved 0, rack out of range 0, on page One moved 1 One ok Two untouched ok ids kept 1 shown 3 \(expect 0, 0, 1, ok, ok, 1, 3\)"]),
         S("sidechain", "A plugin's side chain input is fed from a driver input channel: on, changed, off, another driver, stereo, saved in the show, latency-aligned",
           server={"open": "sidechain"}, duration=25,
           expect=[r"SIDECHAIN no source: out 0\.100 \(expect 0\.100\), available 1 channels 0 \(expect 1, 0\)",
@@ -114,6 +119,7 @@ def scenarios():
                   r"SIDECHAIN isolated, no source: out 0\.050 \(expect 0\.050\), available 1 channels 0 isolated 1 \(expect 1, 0, 1\)",
                   r"SIDECHAIN isolated, source input 2: out 0\.350 \(expect 0\.350\), resolved 1 channels 2 ",
                   r"SIDECHAIN isolated, cleared: out 0\.050 \(expect 0\.050\), channels 0 \(expect 0\)",
+                  r"SIDECHAIN isolated, layout request with the helper down: side chain bus on 1 \(expect 1\)",
                   r"SIDECHAIN isolated, after a crash: restarts 1 out 0\.350 \(expect 1, 0\.350\)",
                   r"SIDECHAIN mono rack, no source: out 0\.200 \(expect 0\.200\)",
                   r"SIDECHAIN same, isolated: out 0\.250 \(expect 0\.250\)",
@@ -130,7 +136,8 @@ def scenarios():
                   r"ISOALL mixed reopen: slots (\d+) of \1, slot 0 isolated 0, slot 1 isolated 1, switch 1 \(expect same count, 0, 1, 1\)",
                   r"ISOALL after the crash: app alive 1, plugin restarts [1-9]\d* .*audio kept flowing 1 \(expect 1\)"]),
         S("isolate-watchdog", "A plugin whose helper keeps crashing is bypassed automatically",
-          server={"open": "isowatchdog"}, duration=40,
+          server={"open": "isowatchdog"}, duration=120,
+          done=r"ISOWATCH after \d+ crashes",
           expect=[r"ISOWATCH isolated 1 bypassed 0 \(expect 1, 0\)",
                   r"ISOWATCH after one crash: bypassed 0 \(expect 0\)",
                   r"ISOWATCH after [4-9] crashes: bypassed 1 status 'Stopped after repeated crashes.*\(expect bypassed 1\)"]),
@@ -206,7 +213,7 @@ def scenarios():
                   r"LIVE second client hello true poll racks 7"],
           optional=[r'LIVE beacon \{"liverack":1']),
         S("ipad-page", "The iPad / web remote page in a headless browser",
-          server={"open": "demo"}, duration=25,
+          server={"open": "demo"}, duration=70, done=r"WEB errors:",
           helpers=[(7.0, [sys.executable, os.path.join(HERE, "ipad_page.py")])],
           expect=[r"WEB live socket open: True strips: 7", r"WEB bypass via live: True button: BYPASSED",
                   r"WEB view over live: DemoCompressor params 3 plugin window shown: gui show",
@@ -245,6 +252,13 @@ def scenarios():
                   r"CLIENT back to one window: dock here 1 rack window 0",
                   r"CLIENT isolate all before: 0 \(expect 0\)", r"CLIENT isolate all after: 1 \(expect 1\)",
                   r"SERVER remotes '.+' key0 type 3 key0 rack 2"]),
+        S("client-sidechain", "Client: the side chain row in the plugin panel, and a source set from the Client reaching the server",
+          server={"open": "sidechainclient"}, client={"test": "sidechain", "args": ["--client", "127.0.0.1:8090"]}, duration=22,
+          expect=[r"CLIENT side chain before: available 1 input -1 resolved 0 row 1 picker 'Off'",
+                  r"CLIENT side chain set: available 1 input 3 resolved 1 row 1 picker 'Driver 1 input 4",
+                  r"SIDECHAIN server sees the client's source: input 3 driver 0 \(expect 3, 0\)",
+                  r"CLIENT side chain cleared: available 1 input -1 resolved 0 row 1 picker 'Off'",
+                  r"SIDECHAIN server after the client: input -1 \(expect -1\)"]),
         S("client-click", "Client: pick a server on the connect screen (the 0.28.0 crash)",
           server={"open": "none"}, client={"test": "clickserver", "args": ["--client"]}, duration=11,
           expect=[r"CLIENT clicking '", r"CLIENT after click: view 1 connected 1 racks 7"],
@@ -387,6 +401,8 @@ def run_scenario(s, app, plugins, gain):
             if p.crashed() and p not in crashed:
                 crashed.append(p)
                 print(f"  CRASH: {p.name} ({p.p.returncode})", flush=True)
+        if s.done and re.search(s.done, "\n".join(p.text() for p in procs + helpers)):
+            break
         time.sleep(0.2)
 
     for p in procs + helpers:

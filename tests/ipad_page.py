@@ -10,19 +10,35 @@ async def main():
         pg = await b.new_page(viewport={"width": 1180, "height": 820})
         errors = []
         pg.on("pageerror", lambda e: errors.append(str(e)))
-        await pg.goto("http://localhost:8090/")
-        await pg.wait_for_timeout(1500)
+        # The server may still be starting when this runs: retry the page until it answers
+        for _ in range(60):
+            try:
+                await pg.goto("http://localhost:8090/"); break
+            except Exception:
+                await pg.wait_for_timeout(500)
+        # Wait for the live socket and the strips instead of a fixed time
+        await pg.wait_for_function("live && live.readyState === 1 && document.querySelectorAll('.strip').length > 0", timeout=20000)
         st = lambda: pg.evaluate("fetch('/state').then(r=>r.json())")
         print("WEB live socket open:", await pg.evaluate("live && live.readyState === 1"), "strips:", await pg.locator(".strip").count())
         w1 = await pg.evaluate("document.querySelector('[data-m=\"4\"]').style.width")
         await pg.wait_for_timeout(700)
         w2 = await pg.evaluate("document.querySelector('[data-m=\"4\"]').style.width")
         print("WEB meter widths", w1, w2, "light ok:", await pg.evaluate("document.getElementById('light').className"))
-        await pg.locator("[data-bypass='1']").click(); await pg.wait_for_timeout(500)
+        await pg.locator("[data-bypass='1']").click()
+        await pg.wait_for_function("document.querySelector(\"[data-bypass='1']\").innerText.trim() === 'BYPASSED'", timeout=10000)
         s = await st(); print("WEB bypass via live:", s["racks"][1]["bypass"], "button:", await pg.locator("[data-bypass='1']").inner_text())
-        await pg.locator("[data-bypass='1']").click(); await pg.wait_for_timeout(500)
-        # open a plugin's sliders (view query over live)
-        await pg.locator("[data-open='0:1']").click(); await pg.wait_for_timeout(1200)
+        await pg.locator("[data-bypass='1']").click()
+        await pg.wait_for_function("document.querySelector(\"[data-bypass='1']\").innerText.trim() !== 'BYPASSED'", timeout=10000)
+        # open a plugin's sliders (view query over live). Wait for the view to arrive; a state
+        # that was already in flight when the plugin was tapped can close it again (the page
+        # drops the view it asked for), so tap again rather than guess a time.
+        for _ in range(3):
+            await pg.locator("[data-open='0:1']").click()
+            try:
+                await pg.wait_for_function("state.view && state.view.name && document.getElementById('gui').className.includes('show')", timeout=8000)
+                break
+            except Exception:
+                pass
         print("WEB view over live:", await pg.evaluate("state.view && state.view.name"), "params", await pg.evaluate("state.view && state.view.params.length"),
               "plugin window shown:", await pg.evaluate("document.getElementById('gui').className"))
         # edit mode still lists shows/drivers over live

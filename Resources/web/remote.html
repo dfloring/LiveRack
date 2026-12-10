@@ -99,6 +99,9 @@
   .gmsg p { max-width: 640px; margin: 0; }
   .gstat { position: absolute; right: 8px; bottom: 6px; font-size: 11px; color: #5c646d; font-variant-numeric: tabular-nums; pointer-events: none; }
   #kbd { position: fixed; left: -1000px; top: 0; width: 10px; height: 10px; opacity: 0; font-size: 16px; }
+  .scbtn { display: block; width: calc(100% - 28px); margin: 10px 14px 0; text-align: left; color: var(--dim); }
+  .scbtn.set { color: var(--text); }
+  .scbtn.warn { color: var(--amber); }
   .mlist { flex: 1; overflow-y: auto; padding: 6px 14px 20px; }
   .mitem { min-height: 50px; display: flex; align-items: center; gap: 10px; padding: 0 12px; border-bottom: 1px solid #22262b; font-size: 15px; font-weight: 600; }
   .mitem:active { background: var(--raised); }
@@ -158,6 +161,7 @@
       <button id="pbyp">Bypass</button>
       <button id="close">Done</button>
     </div>
+    <button id="scBtn" class="scbtn" style="display:none"></button>
     <div class="params" id="params"></div>
   </div>
 </div>
@@ -263,6 +267,47 @@ function render() {
   renderParams();
 }
 
+// Side chain source of the open plugin (only for plugins that have a side chain input, or a leftover source)
+function scInfo(r, s) {
+  const ri = state && state.rackInfo && state.rackInfo[r];
+  return (ri && ri.sidechain && ri.sidechain[s]) || null;
+}
+function renderSidechain(v) {
+  const sc = scInfo(v.rack, v.slot), b = $('scBtn');
+  const shown = !!sc && (sc.available || sc.input >= 0);
+  b.style.display = shown ? '' : 'none';
+  if (!shown) return;
+  const set = sc.input >= 0, drv = (state.drivers || [])[sc.driver];
+  const nm = set && drv && drv.ins && drv.ins[sc.input];
+  let text = 'Off';
+  if (set) text = !sc.available ? 'This plugin has no side chain input'
+    : 'Driver ' + (sc.driver + 1) + ' input ' + (sc.input + 1) + (nm && nm !== String(sc.input + 1) ? ' \u00B7 ' + nm : '') + (sc.resolved ? '' : ' \u00B7 not available');
+  b.textContent = 'Side chain  ' + text;
+  b.classList.toggle('set', set);
+  b.classList.toggle('warn', set && (!sc.available || !sc.resolved));
+}
+$('scBtn').addEventListener('click', () => {
+  if (!view || !state) return;
+  const sc = scInfo(view[0], view[1]), rack = state.racks[view[0]];
+  if (!sc || !rack) return;
+  const drv = (state.drivers || [])[rack.driver] || { ins: [], numIns: 0 };
+  let h = `<div class="mitem" data-sc="-1"><span class="ck">${sc.input < 0 ? '\u2713' : ''}</span><span style="flex:1">Off</span></div>`;
+  for (let i = 0; sc.available && i < (drv.numIns || 0); i++) {
+    const nm = drv.ins && drv.ins[i] && drv.ins[i] !== String(i + 1) ? '  ' + esc(drv.ins[i]) : '';
+    h += `<div class="mitem" data-sc="${i}"><span class="ck">${sc.input === i && sc.driver === rack.driver ? '\u2713' : ''}</span><span style="flex:1">Input ${i + 1}${nm}</span></div>`;
+  }
+  openSheet('Side chain source', h, false);
+  $('eSheet').dataset.sc = view[0] + ':' + view[1] + ':' + rack.driver;
+});
+$('eBody').addEventListener('click', (e) => {
+  const row = e.target.closest('[data-sc]');
+  if (!row || !$('eSheet').dataset.sc) return;
+  const [r, s, d] = $('eSheet').dataset.sc.split(':').map(Number);
+  post({ cmd: 'slotSidechain', rack: r, slot: s, driver: d, input: +row.dataset.sc });
+  delete $('eSheet').dataset.sc;
+  closeSheet();
+});
+
 function renderParams() {
   let v = state && state.view;
   if (v && view && (v.rack !== view[0] || v.slot !== view[1])) v = null; // from before this plugin was tapped
@@ -281,6 +326,8 @@ function renderParams() {
   $('ptitle').innerHTML = `<span>${esc(v.rackName)} &rsaquo;</span> ${esc(v.name)}`;
   $('pbyp').classList.toggle('on', !!v.bypass);
   $('pbyp').textContent = v.bypass ? 'Bypassed' : 'Bypass';
+
+  renderSidechain(v);
 
   const f = $('filter').value.trim().toLowerCase();
   const list = v.params.filter(p => !f || p.name.toLowerCase().includes(f));

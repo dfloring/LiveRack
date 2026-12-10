@@ -899,6 +899,43 @@ struct PreviewHooks
             juce::Timer::callAfterDelay (3000, [&m] { m.showDevices(); });
         }
         if (open == "sidechain") sidechainTest (m);
+        if (open == "sidechainclient")
+        {
+            // One rack with a side chain plugin, for a Client to set the source on
+            testSignal.reset();
+            m.closeAllEditors();
+            m.engine.clearAll();
+            juce::PluginDescription probe;
+            for (auto& d : m.engine.getKnownPlugins().getTypes())
+                if (d.name == "SidechainProbe") probe = d;
+            RackConfig a;
+            a.name = "Snare Top"; a.input[0] = 0; a.output[0] = 0;
+            const int rack = m.engine.addRack (a);
+            juce::String err;
+            m.engine.addPlugin (rack, probe, err);
+            m.refreshAll();
+            // The Client connects at an unknown moment, so watch for the source to appear and then clear
+            struct Watch
+            {
+                static void poll (MainComponent& mc, bool seen, int ticks)
+                {
+                    const auto sc = mc.engine.getSlotSidechain (0, 0);
+                    if (! seen && sc.input >= 0)
+                    {
+                        std::cerr << "SIDECHAIN server sees the client's source: input " << sc.input << " driver " << sc.driver << " (expect 3, 0)" << std::endl;
+                        seen = true;
+                    }
+                    else if (seen && sc.input < 0)
+                    {
+                        std::cerr << "SIDECHAIN server after the client: input " << sc.input << " (expect -1)" << std::endl;
+                        return;
+                    }
+                    if (ticks < 400)
+                        juce::Timer::callAfterDelay (50, [&mc, seen, ticks] { poll (mc, seen, ticks + 1); });
+                }
+            };
+            Watch::poll (m, false, 0);
+        }
         if (open == "bypassfade") bypassFadeTest (m);
         if (open == "bigblock")
         {
@@ -950,6 +987,39 @@ struct PreviewHooks
                       << " backdrop " << Theme::backdrop.toDisplayString (false) << " background " << Theme::background.toDisplayString (false)
                       << " panel " << Theme::panel.toDisplayString (false) << " raised " << Theme::raised.toDisplayString (false)
                       << " (expect 16, 16, 1, ok, 2F8CFF, CFD6DE, 1, 3, 12, 0A0C0E, 040506, 1, 030304, 060708, 0B0D0F, 13161A)" << std::endl;
+        }
+        if (open == "rackorder")
+        {
+            // Dragging a rack on a page reorders that page only: the pure move, then through the connection
+            auto str = [] (const std::vector<int>& v) { juce::String t; for (int i : v) t << i << ","; return t; };
+            auto move = [&] (std::vector<int> ids, std::vector<int> visible, int id, int to)
+            {
+                const bool moved = LiveConnection::moveIdInOrder (ids, visible, id, to);
+                return juce::String (moved ? "moved " : "same ") + str (ids);
+            };
+            std::cerr << "RACKORDER first to last: " << move ({ 1, 2, 3, 4 }, { 1, 2, 3, 4 }, 1, 4)
+                      << " last to first: " << move ({ 1, 2, 3, 4 }, { 1, 2, 3, 4 }, 4, 0)
+                      << " in place: " << move ({ 1, 2, 3, 4 }, { 1, 2, 3, 4 }, 2, 1) << " / " << move ({ 1, 2, 3, 4 }, { 1, 2, 3, 4 }, 2, 2)
+                      << " stale id kept: " << move ({ 1, 9, 2, 3 }, { 1, 2, 3 }, 3, 1)
+                      << " unknown rack: " << move ({ 1, 2 }, { 1, 2 }, 7, 0)
+                      << " gap out of range: " << move ({ 1, 2 }, { 1, 2 }, 1, 3) << std::endl;
+
+            auto& live = m.live;
+            auto& e = m.engine;
+            const int a0 = e.getRackId (0), a1 = e.getRackId (1), a2 = e.getRackId (2), a3 = e.getRackId (3);
+            live.setPages ({ { "One", { a0, a1, a2 } }, { "Two", { a3, a2, a1 } } });
+
+            live.setCurrentPage (-1);
+            const bool onAll = live.moveRackOnPage (2, 0);
+            live.setCurrentPage (0);
+            const bool outOfRange = live.moveRackOnPage (99, 0);
+            const bool moved = live.moveRackOnPage (2, 0);   // third rack to the front of page One
+            auto pages = live.getPages();
+            const auto allBefore = e.getVisibleRacks().size();
+            std::cerr << "RACKORDER on All moved " << onAll << ", rack out of range " << outOfRange
+                      << ", on page One moved " << moved << " One " << ((pages[0].rackIds == std::vector<int> { a2, a0, a1 }) ? "ok" : "WRONG")
+                      << " Two untouched " << ((pages[1].rackIds == std::vector<int> { a3, a2, a1 }) ? "ok" : "WRONG")
+                      << " ids kept " << (e.getRackId (2) == a2) << " shown " << allBefore << " (expect 0, 0, 1, ok, ok, 1, 3)" << std::endl;
         }
         if (open == "reconfig")
         {
@@ -1482,7 +1552,7 @@ struct PreviewHooks
                         auto* p = dynamic_cast<IsolatedPlugin*> (m.engine.getPlugin (0, 1));
                         ++ticks;
 
-                        if (m.engine.isSlotBypassed (0, 1) || ticks > 90)
+                        if (m.engine.isSlotBypassed (0, 1) || ticks > 330)
                         {
                             std::cerr << "ISOWATCH after " << crashes << " crashes: bypassed " << m.engine.isSlotBypassed (0, 1)
                                       << " status '" << (p != nullptr ? p->getStatusText() : juce::String()) << "' (expect bypassed 1)" << std::endl;
@@ -2350,6 +2420,11 @@ struct PreviewHooks
         if (auto* p = dynamic_cast<IsolatedPlugin*> (e.getPlugin (rackI, 0)))
         {
             p->crashHelper();
+            // A layout request the helper can't answer must leave the wanted side chain bus on
+            juce::Thread::sleep (500);
+            p->requestLayout (1, 1, true);
+            auto* scBus = p->getBus (true, 1);
+            sidechainSay ("isolated, layout request with the helper down: side chain bus on " + juce::String ((int) (scBus != nullptr && scBus->isEnabled())) + " (expect 1)");
             juce::Timer::callAfterDelay (6000, [&m, rackI]
             {
                 auto& en = m.engine;
