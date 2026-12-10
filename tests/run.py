@@ -175,6 +175,7 @@ def scenarios():
                   r"LAT saved with the show: groupName2 'Drums' \(expect 'Drums'\), groupName3 'Keys' \(expect 'Keys'\), groupName5 has 0 \(expect 0\)",
                   r"LAT after save and load: ok 1 names 'Drums' 'Keys' \(expect 'Drums' 'Keys'\), group of rack 2 3 \(expect 3\)",
                   r"LAT an older show without names: ok 1 names '' '' \(expect '' ''\)",
+                  r"LAT New show clears the names: '' '' \(expect '' ''\)",
                   r"LAT remote sees names 'Drums' 'Keys' \(expect 'Drums' 'Keys'\), own latency known 1 \(expect 1\)",
                   r"LAT disconnected: read-only, editor open 0 \(expect 0\)",
                   r"LAT over the network: rack 1 in D 4 \(expect 4\), D named 'Vocals' \(expect 'Vocals'\)",

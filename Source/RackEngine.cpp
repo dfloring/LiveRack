@@ -2996,6 +2996,7 @@ void RackEngine::newShow()
     scope = {};
     bpm = 120.0;
     isolateAll = false;
+    for (auto& name : latencyGroupNames) name = {};
     showFile = juce::File();
     showEdited = false;
     sendChangeMessage();

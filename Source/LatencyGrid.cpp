@@ -57,8 +57,10 @@ public:
     juce::String getTooltip() override
     {
         const int col = (getMouseXYRelative().x - pad - labelW) / owner.cellWidth();
-        if (getMouseXYRelative().x < pad + labelW || col < 1 || col >= numCols)
+        if (getMouseXYRelative().x < pad + labelW || col < 0 || col >= numCols)
             return {};
+        if (col == 0)
+            return "No group (lowest latency)";
         const auto name = owner.engine.getLatencyGroupName (col);
         return name.isEmpty() ? "Group " + RackConfig::groupName (col) + ": click to name it" : name;
     }

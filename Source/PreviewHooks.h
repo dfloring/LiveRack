@@ -586,6 +586,9 @@ struct PreviewHooks
             const bool ok2 = e.loadShow (*old, error);
             say ("an older show without names: ok " + n (ok2) + " names '" + e.getLatencyGroupName (1) + "' '" + e.getLatencyGroupName (2) + "' (expect '' '')");
             e.loadShow (*xml, error);
+            e.newShow();
+            say ("New show clears the names: '" + e.getLatencyGroupName (2) + "' '" + e.getLatencyGroupName (3) + "' (expect '' '')");
+            e.loadShow (*xml, error);
             m.showRouting (0);   // the reload closed the screen's racks; open it again
         }
 
