@@ -1,6 +1,7 @@
 #include "ClientComponent.h"
 #include "AppMode.h"
 #include "AddRacksDialog.h"
+#include "NameRacksDialog.h"
 #include "AppSettings.h"
 #include "RemoteConnection.h"
 #include "RemotePluginView.h"
@@ -956,6 +957,7 @@ ClientComponent::ClientView::ClientView (ClientComponent& o, const juce::String&
     hotBar.onOpen = [this] (int id) { openSlotId (id); };
     pageTabs.onAddPage = [this] { addPage(); };
     pageTabs.onPageMenu = [this] (int p) { showPageMenu (p); };
+    pageTabs.onNameRacks = [this] { NameRacksDialog::show (live); };
 
     // MIDI controllers and keyboard shortcuts belong to this computer
     midi = std::make_unique<MidiControl> (live, *this, "client-midi-control.xml", false);

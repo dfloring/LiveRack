@@ -76,8 +76,10 @@ public:
 
     std::function<void()> onAddPage;
     std::function<void (int page)> onPageMenu;
+    std::function<void()> onNameRacks;
 
     void paint (juce::Graphics&) override;
+    void resized() override;
     void mouseDown (const juce::MouseEvent&) override;
 
     static constexpr int preferredHeight = 38;
@@ -85,4 +87,5 @@ public:
 private:
     std::vector<juce::Rectangle<int>> layoutTabs() const; // All, pages..., +
     LiveConnection& engine;
+    juce::TextButton nameRacksButton { "Name racks..." };
 };

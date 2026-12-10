@@ -231,6 +231,22 @@ struct PreviewHooks
                   << k.stereo << s.stereo << t.stereo << " channels ok " << channelsOk << " all on the page " << allOnPage
                   << " selected first " << (m.selectedRack == before) << " (expect +3, 'Kick,Snare,Tom', 010, 1, 1, 1)" << std::endl;
 
+        // "Name racks...": renames the shown racks in order; a blank line, no line or a line past the racks changes nothing
+        std::cerr << "ADDRACKS renames '" << AddRacks::renames (" a \n\nb\nc", 3).joinIntoString ("|") << "' '"
+                  << AddRacks::renames ("a", 3).joinIntoString ("|") << "' " << AddRacks::renames (juce::String::repeatedString ("x", 50), 1)[0].length()
+                  << " (expect 'a||b' 'a||' 32)" << std::endl;
+        {
+            NameRacksDialog d (m.live);
+            d.setNames ("Drum\n\nTom 2\nignored");
+            d.apply();
+            const auto a = m.engine.getRackConfig (before).name + "," + m.engine.getRackConfig (before + 1).name + "," + m.engine.getRackConfig (before + 2).name;
+            NameRacksDialog d2 (m.live);
+            d2.setNames ("Solo");
+            d2.apply();
+            std::cerr << "ADDRACKS name racks: '" << a << "' then '" << m.engine.getRackConfig (before).name << "," << m.engine.getRackConfig (before + 1).name << ","
+                      << m.engine.getRackConfig (before + 2).name << "' (expect 'Drum,Snare,Tom 2' then 'Solo,Snare,Tom 2')" << std::endl;
+        }
+
         m.engine.setCurrentPage (-1);
         const int n2 = m.engine.getNumRacks();
         m.addRacks (AddRacks::parse ("Overhead /st", false, 0, n2));

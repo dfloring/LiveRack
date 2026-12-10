@@ -1,5 +1,6 @@
 #include "MainComponent.h"
 #include "AddRacksDialog.h"
+#include "NameRacksDialog.h"
 #include "AppMode.h"
 #include "IsolatedPlugin.h"
 #include "ServerMode.h"
@@ -557,6 +558,7 @@ MainComponent::MainComponent()
     hotBar.onOpen = [this] (int id) { openSlotId (id); };
     pageTabs.onAddPage = [this] { addPage(); };
     pageTabs.onPageMenu = [this] (int p) { showPageMenu (p); };
+    pageTabs.onNameRacks = [this] { NameRacksDialog::show (live); };
 
     midi = std::make_unique<MidiControl> (live, *this);
     live.setMidi (midi.get());
