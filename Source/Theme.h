@@ -24,6 +24,8 @@ namespace Theme
     const juce::Colour green      { 0xff3fb950 };
     const juce::Colour red        { 0xffe5534b };
 
+    constexpr float dragSourceAlpha = 0.35f;   // a strip while it is being dragged to a new place
+
     // Text sizes: a short named set instead of one-off numbers. Bigger display
     // sizes (headline, large number) stay where they are used.
     constexpr float fontCaption = 11.0f;

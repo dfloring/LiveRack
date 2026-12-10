@@ -982,6 +982,39 @@ struct PreviewHooks
                       << " strip " << Theme::strip.toDisplayString (false) << " meter " << Theme::meterBack.toDisplayString (false)
                       << " (expect 16, 16, 1, ok, 2F8CFF, CFD6DE, 1, 3, 12, 101316, 07080A)" << std::endl;
         }
+        if (open == "rackorder")
+        {
+            // Dragging a rack on a page reorders that page only: the pure move, then through the connection
+            auto str = [] (const std::vector<int>& v) { juce::String t; for (int i : v) t << i << ","; return t; };
+            auto move = [&] (std::vector<int> ids, std::vector<int> visible, int id, int to)
+            {
+                const bool moved = LiveConnection::moveIdInOrder (ids, visible, id, to);
+                return juce::String (moved ? "moved " : "same ") + str (ids);
+            };
+            std::cerr << "RACKORDER first to last: " << move ({ 1, 2, 3, 4 }, { 1, 2, 3, 4 }, 1, 4)
+                      << " last to first: " << move ({ 1, 2, 3, 4 }, { 1, 2, 3, 4 }, 4, 0)
+                      << " in place: " << move ({ 1, 2, 3, 4 }, { 1, 2, 3, 4 }, 2, 1) << " / " << move ({ 1, 2, 3, 4 }, { 1, 2, 3, 4 }, 2, 2)
+                      << " stale id kept: " << move ({ 1, 9, 2, 3 }, { 1, 2, 3 }, 3, 1)
+                      << " unknown rack: " << move ({ 1, 2 }, { 1, 2 }, 7, 0)
+                      << " gap out of range: " << move ({ 1, 2 }, { 1, 2 }, 1, 3) << std::endl;
+
+            auto& live = m.live;
+            auto& e = m.engine;
+            const int a0 = e.getRackId (0), a1 = e.getRackId (1), a2 = e.getRackId (2), a3 = e.getRackId (3);
+            live.setPages ({ { "One", { a0, a1, a2 } }, { "Two", { a3, a2, a1 } } });
+
+            live.setCurrentPage (-1);
+            const bool onAll = live.moveRackOnPage (2, 0);
+            live.setCurrentPage (0);
+            const bool outOfRange = live.moveRackOnPage (99, 0);
+            const bool moved = live.moveRackOnPage (2, 0);   // third rack to the front of page One
+            auto pages = live.getPages();
+            const auto allBefore = e.getVisibleRacks().size();
+            std::cerr << "RACKORDER on All moved " << onAll << ", rack out of range " << outOfRange
+                      << ", on page One moved " << moved << " One " << ((pages[0].rackIds == std::vector<int> { a2, a0, a1 }) ? "ok" : "WRONG")
+                      << " Two untouched " << ((pages[1].rackIds == std::vector<int> { a3, a2, a1 }) ? "ok" : "WRONG")
+                      << " ids kept " << (e.getRackId (2) == a2) << " shown " << allBefore << " (expect 0, 0, 1, ok, ok, 1, 3)" << std::endl;
+        }
         if (open == "reconfig")
         {
             // Racks are reconfigured while the audio runs; the audio thread must not wait on it

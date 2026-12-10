@@ -893,6 +893,15 @@ ClientComponent::ClientView::ClientView (ClientComponent& o, const juce::String&
     {
         send (makeCmd ("addPlugin", { { "rack", tr }, { "index", ti }, { "id", id } }));
     };
+    strips.onRackMoved = [this] (int r, int to)
+    {
+        // The same page edit as everywhere: the new order goes up as the page's rackIds (pagesSet)
+        if (live.moveRackOnPage (r, to))
+        {
+            select (r, -1);
+            strips.scrollToRack (r);
+        }
+    };
     strips.setLibrary (&library);
 
     dock.onSelectSlot   = [this] (int r, int s) { select (r, s); };

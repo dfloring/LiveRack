@@ -527,6 +527,15 @@ MainComponent::MainComponent()
     strips.onFormatChange = [this] (int r, const RackConfig& c) { changeFormat (r, c); };
     strips.onSlotDropped = [this] (int fr, int fs, int tr, int ti, bool copy) { handleSlotDrop (fr, fs, tr, ti, copy); };
     strips.onPluginDropped = [this] (const juce::String& id, int tr, int ti) { handlePluginDrop (id, tr, ti); };
+    strips.onRackMoved = [this] (int r, int to)
+    {
+        if (live.moveRackOnPage (r, to))
+        {
+            strips.refresh();
+            select (r, -1);
+            strips.scrollToRack (r);
+        }
+    };
     strips.setLibrary (&library);
 
     dock.onSelectSlot   = [this] (int r, int s) { select (r, s); };
