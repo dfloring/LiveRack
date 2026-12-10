@@ -338,6 +338,21 @@ struct ClientPreview
         {
             std::cerr << "CLIENT console links: rack 1 linked to " << v.live.getRackConfig (1).consoleChannel << " (expect 9)" << std::endl;
         });
+        // Latency groups tab over the connection: a click and a name reach the server
+        at (14350, c, [] (ClientComponent&, View& v)
+        {
+            if (v.routingScreen == nullptr) return;
+            v.routingScreen->showTab (2);
+            auto& grid = v.routingScreen->getLatencyGroups();
+            grid.assign (1, 3);
+            grid.beginRename (3);
+            grid.setNameForTest ("Strings");
+        });
+        at (14470, c, [] (ClientComponent&, View& v)
+        {
+            std::cerr << "CLIENT latency groups: rack 1 in group " << v.live.getRackConfig (1).latencyGroup << " (expect 3), group C named '"
+                      << v.live.getLatencyGroupName (3) << "' (expect 'Strings'), menu text '" << v.live.groupLabel (3) << "' (expect 'Group C - Strings')" << std::endl;
+        });
         at (14500, c, [] (ClientComponent&, View& v) { v.setView (View::View::snapshots); std::cerr << "CLIENT snapshots " << (v.snapshotsPanel != nullptr) << std::endl; });
         // MIDI Learn on the Snapshots screen: a note on this computer recalls snapshot 7 on the server
         at (15000, c, [] (ClientComponent&, View& v)

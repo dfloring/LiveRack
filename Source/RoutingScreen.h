@@ -1,11 +1,13 @@
 #pragma once
 #include "RoutingMatrix.h"
 #include "ConsoleLinksGrid.h"
+#include "LatencyGrid.h"
 
 // The Routing screen: tabs across the top, each tab its own grid.
 //   Patch          the routing matrix (rack channels to audio driver channels)
 //   Console links  which console channel selects which rack
-// (A Latency tab joins in step 2 of #53.) Native and Client host this the same way.
+//   Latency groups which latency group each rack is in, and the groups' names
+// Native and Client host this the same way.
 class RoutingScreen : public juce::Component
 {
 public:
@@ -14,10 +16,11 @@ public:
 
     std::function<void (int rack)> onSelectRack;
 
-    void setSelectedRack (int rack)  { matrix.setSelectedRack (rack); }
+    void setSelectedRack (int rack)  { matrix.setSelectedRack (rack); latency.setSelectedRack (rack); }
     void refresh();
-    void showTab (int);                          // 0 = Patch, 1 = Console links
+    void showTab (int);                          // 0 = Patch, 1 = Console links, 2 = Latency groups
     ConsoleLinksGrid& getConsoleLinks() { return links; }
+    LatencyGrid& getLatencyGroups() { return latency; }
 
     void paint (juce::Graphics&) override;
     void resized() override;
@@ -30,6 +33,7 @@ private:
 
     RoutingMatrix matrix;
     ConsoleLinksGrid links;
+    LatencyGrid latency;
     int tab = 0;
-    juce::TextButton patchTab { "Patch" }, linksTab { "Console links" };
+    juce::TextButton patchTab { "Patch" }, linksTab { "Console links" }, latencyTab { "Latency groups" };
 };

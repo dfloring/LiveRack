@@ -48,7 +48,7 @@ async def main():
         theme = open(os.path.join(root, "Source", "Theme.h")).read()
         import re
         def th(name): return "#" + re.search(r"Colour\s+" + name + r"\s*\{\s*0xff([0-9a-fA-F]{6})", theme).group(1).lower()
-        want = {"--bg": th("background"), "--panel": th("panel"), "--raised": th("raised"), "--border": th("border"), "--accent": th("accent")}
+        want = {"--bg": th("background"), "--panel": th("panel"), "--raised": th("raised"), "--border": th("border"), "--accent": th("accent"), "--accent-deep": th("accentDeep")}
         got = {k: (await pg.evaluate("getComputedStyle(document.documentElement).getPropertyValue('%s')" % k)).strip().lower() for k in want}
         print("WEB theme matches Theme.h:", got == want, "" if got == want else (got, want))
         out = os.environ.get("LIVERACK_TEST_OUT")
