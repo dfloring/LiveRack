@@ -1,5 +1,6 @@
 #include "MainComponent.h"
 #include "AddRacksDialog.h"
+#include "NameRacksDialog.h"
 #include "AppMode.h"
 #include "IsolatedPlugin.h"
 #include "ServerMode.h"
@@ -471,7 +472,7 @@ MainComponent::MainComponent()
     scopeButton.onClick      = [this] { toggleTool (scopeWindow, [this] { showScope(); }); };
     scanButton.onClick       = [this] { toggleTool (pluginsWindow, [this] { showPluginScanner(); }); };
     storeSceneButton.onClick = [this] { showStoreSceneDialog(); };
-    addRackButton.onClick    = [this] { addRack(); };
+    addRackButton.onClick    = [this] { addRack(); strips.startRename (selectedRack); };
     addRacksArrow.setTooltip ("Add several racks...");
     addRacksArrow.onClick    = [this] { showAddRacksDialog(); };
     windowModeButton.onClick = [this] { setTwoWindowMode (! isTwoWindowMode()); };
@@ -524,7 +525,7 @@ MainComponent::MainComponent()
     strips.onRackMenu  = [this] (int r) { showRackMenu (r); };
     strips.onEditRack  = [this] (int r) { showRackDialog (r); };
     strips.onOpenSlot  = [this] (int r, int s) { select (r, s); openInRackView(); };
-    strips.onAddRack   = [this] { addRack(); };
+    strips.onAddRack   = [this] { addRack(); strips.startRename (selectedRack); };
     strips.onAddSeveralRacks = [this] { showAddRacksDialog(); };
     strips.onOpenRouting = [this] (int r) { showRouting (r); };
     strips.onEditGroups  = [this] (int r) { showRouting (r); if (routingScreen != nullptr) routingScreen->showTab (2); };
@@ -558,6 +559,7 @@ MainComponent::MainComponent()
     hotBar.onOpen = [this] (int id) { openSlotId (id); };
     pageTabs.onAddPage = [this] { addPage(); };
     pageTabs.onPageMenu = [this] (int p) { showPageMenu (p); };
+    pageTabs.onNameRacks = [this] { NameRacksDialog::show (live); };
 
     midi = std::make_unique<MidiControl> (live, *this);
     live.setMidi (midi.get());

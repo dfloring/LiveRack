@@ -1,6 +1,7 @@
 #include "ClientComponent.h"
 #include "AppMode.h"
 #include "AddRacksDialog.h"
+#include "NameRacksDialog.h"
 #include "AppSettings.h"
 #include "RemoteConnection.h"
 #include "RemotePluginView.h"
@@ -396,6 +397,7 @@ private:
     int serverSelectedRack = -2, serverSelectedSlot = -2;   // last seen, to follow the server's selection
     int racksBefore = -1;
     bool selectNewRack = false;
+    bool nameNewRack = false;   // the rack added from here opens in the name editor
     int selectRacksFrom = -1;   // after "add several": select the first of the new racks
 
     // One addRacks command, so the server adds them in one step
@@ -883,7 +885,7 @@ ClientComponent::ClientView::ClientView (ClientComponent& o, const juce::String&
     routingButton.onClick   = [this] { setView (view == View::routing ? lastRackView : View::routing); };
     scanButton.onClick      = [this] { setView (view == View::plugins ? lastRackView : View::plugins); };
     scopeButton.onClick     = [this] { setView (view == View::snapshots ? lastRackView : View::snapshots); };
-    addRackButton.onClick   = [this] { selectNewRack = true; send (makeCmd ("addRack")); };
+    addRackButton.onClick   = [this] { selectNewRack = nameNewRack = true; send (makeCmd ("addRack")); };
     addRacksArrow.setTooltip ("Add several racks...");
     addRacksArrow.onClick   = [this] { showAddRacksDialog(); };
     tapButton.onClick       = [this] { send (makeCmd ("tap")); };
@@ -906,7 +908,7 @@ ClientComponent::ClientView::ClientView (ClientComponent& o, const juce::String&
     strips.onRackMenu  = [this] (int r) { showRackMenu (r); };
     strips.onEditRack  = [this] (int r) { showRackDialog (r); };
     strips.onOpenSlot  = [this] (int r, int s) { select (r, s); setView (View::rack); };
-    strips.onAddRack   = [this] { selectNewRack = true; send (makeCmd ("addRack")); };
+    strips.onAddRack   = [this] { selectNewRack = nameNewRack = true; send (makeCmd ("addRack")); };
     strips.onAddSeveralRacks = [this] { showAddRacksDialog(); };
     strips.onOpenRouting = [this] (int r) { select (r, -1); setView (View::routing); };
     strips.onEditGroups  = [this] (int r) { select (r, -1); setView (View::routing); if (routingScreen != nullptr) routingScreen->showTab (2); };
@@ -956,6 +958,7 @@ ClientComponent::ClientView::ClientView (ClientComponent& o, const juce::String&
     hotBar.onOpen = [this] (int id) { openSlotId (id); };
     pageTabs.onAddPage = [this] { addPage(); };
     pageTabs.onPageMenu = [this] (int p) { showPageMenu (p); };
+    pageTabs.onNameRacks = [this] { NameRacksDialog::show (live); };
 
     // MIDI controllers and keyboard shortcuts belong to this computer
     midi = std::make_unique<MidiControl> (live, *this, "client-midi-control.xml", false);
@@ -1053,9 +1056,11 @@ void ClientComponent::ClientView::changeListenerCallback (juce::ChangeBroadcaste
 
     // A rack added from here: select it
     const int n = live.getNumRacks();
+    bool nameIt = false;
     if (selectNewRack && racksBefore >= 0 && n > racksBefore)
     {
         selectNewRack = false;
+        nameIt = std::exchange (nameNewRack, false);
         selectedRack = n - 1;
         selectedSlot = -1;
         strips.scrollToRack (selectedRack);
@@ -1076,6 +1081,8 @@ void ClientComponent::ClientView::changeListenerCallback (juce::ChangeBroadcaste
     }
 
     refreshAll();
+    if (nameIt)
+        strips.startRename (selectedRack);
     overlay->setVisible (! live.isConnected());
     updateWindowTitle();
     repaint();

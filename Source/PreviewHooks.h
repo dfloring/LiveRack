@@ -232,6 +232,22 @@ struct PreviewHooks
                   << k.stereo << s.stereo << t.stereo << " channels ok " << channelsOk << " all on the page " << allOnPage
                   << " selected first " << (m.selectedRack == before) << " (expect +3, 'Kick,Snare,Tom', 010, 1, 1, 1)" << std::endl;
 
+        // "Name racks...": renames the shown racks in order; a blank line, no line or a line past the racks changes nothing
+        std::cerr << "ADDRACKS renames '" << AddRacks::renames (" a \n\nb\nc", 3).joinIntoString ("|") << "' '"
+                  << AddRacks::renames ("a", 3).joinIntoString ("|") << "' " << AddRacks::renames (juce::String::repeatedString ("x", 50), 1)[0].length()
+                  << " (expect 'a||b' 'a||' 32)" << std::endl;
+        {
+            NameRacksDialog d (m.live);
+            d.setNames ("Drum\n\nTom 2\nignored");
+            d.apply();
+            const auto a = m.engine.getRackConfig (before).name + "," + m.engine.getRackConfig (before + 1).name + "," + m.engine.getRackConfig (before + 2).name;
+            NameRacksDialog d2 (m.live);
+            d2.setNames ("Solo");
+            d2.apply();
+            std::cerr << "ADDRACKS name racks: '" << a << "' then '" << m.engine.getRackConfig (before).name << "," << m.engine.getRackConfig (before + 1).name << ","
+                      << m.engine.getRackConfig (before + 2).name << "' (expect 'Drum,Snare,Tom 2' then 'Solo,Snare,Tom 2')" << std::endl;
+        }
+
         m.engine.setCurrentPage (-1);
         const int n2 = m.engine.getNumRacks();
         m.addRacks (AddRacks::parse ("Overhead /st", false, 0, n2));
@@ -1405,6 +1421,50 @@ struct PreviewHooks
         if (open == "colourmenu") juce::Timer::callAfterDelay (1500, [&m] { m.strips.previewMenu (1, 1); });
         if (open == "keymenu2")   juce::Timer::callAfterDelay (1500, [&m] { Action::showChooser (m.live, {}, 0, [] (Action) {}); });
         if (open == "keymenu")  { Action::showChooser (m.live, {}, 0, [] (Action) {}); }
+        if (open == "tabnames")
+            juce::Timer::callAfterDelay (1500, [&m]
+            {
+                // Tab saves a name and opens the next rack's; Shift-Tab the previous; the ends and Esc stop
+                auto& e = m.engine;
+                auto& st = m.strips;
+                m.live.setCurrentPage (-1);
+                st.refresh();
+                const int n = e.getNumRacks();
+                st.startRename (0);
+                const int first = st.previewEditingRack();
+                st.previewRenameKey ("Kick", 1);
+                const int second = st.previewEditingRack();
+                st.previewRenameKey ("Snare", 1);
+                const int third = st.previewEditingRack();
+                st.previewRenameKey ("Tom", 2);
+                const int back = st.previewEditingRack();
+                st.previewRenameKey ("", 1);   // empty keeps the name
+                const int again = st.previewEditingRack();
+                st.previewRenameKey ("Dropped", 4);
+                const int escaped = st.previewEditingRack();
+                std::cerr << "TABNAMES names " << e.getRackConfig (0).name << "/" << e.getRackConfig (1).name << "/" << e.getRackConfig (2).name
+                          << " editing " << first << "," << second << "," << third << "," << back << "," << again << "," << escaped
+                          << " (expect Kick/Snare/Tom editing 0,1,2,1,2,-1)" << std::endl;
+
+                st.startRename (n - 1);
+                st.previewRenameKey ("Last", 1);
+                const bool lastStops = st.previewEditingRack() == -1;
+                st.startRename (0);
+                st.previewRenameKey ("Kick 2", 2);
+                std::cerr << "TABNAMES last rack stops " << lastStops << " name " << e.getRackConfig (n - 1).name
+                          << ", first rack Shift-Tab stops " << (st.previewEditingRack() == -1) << " name " << e.getRackConfig (0).name
+                          << " (expect 1 Last, 1 Kick 2)" << std::endl;
+
+                st.startRename (3);
+                e.removeRack (3);
+                st.refresh();
+                std::cerr << "TABNAMES rack removed while editing: editor closed " << (st.previewEditingRack() == -1) << " racks " << e.getNumRacks()
+                          << " (expect 1, " << n - 1 << ")" << std::endl;
+
+                m.addRackButton.onClick();
+                std::cerr << "TABNAMES Add Rack opens the new rack " << st.previewEditingRack() << " of " << e.getNumRacks()
+                          << " (expect " << e.getNumRacks() - 1 << ")" << std::endl;
+            });
         if (open == "rename")   m.strips.previewMenu (2, 2);
         if (open == "store")    m.showStoreSceneDialog();
         if (open == "slotmenu") m.showSlotMenu (5, 1, m.strips.getSlotScreenBounds (5, 1));
