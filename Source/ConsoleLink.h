@@ -15,6 +15,10 @@
 //    linked to it (Snapshots screen), otherwise snapshot 4.
 //  - Behringer X32: OSC on UDP port 10023, kept alive with /xremote.
 //    Scene: /-show/prepos/current, selected channel: /-stat/selidx.
+//  - DiGiCo S21: OSC over UDP (ports set in the console's Extensions > OSC
+//    Control). UNTESTED on a real S21. Channel names and the snapshot number;
+//    the addresses are settings because DiGiCo's list and a user's notes
+//    disagree on two of them (docs/DECISIONS.md).
 //
 // Everything received is kept in a log, so unknown messages (for example how
 // a CL reports channel selection) can be discovered on a real console.
@@ -22,7 +26,7 @@ class ConsoleLink : private juce::Timer,
                     private juce::OSCReceiver::Listener<juce::OSCReceiver::MessageLoopCallback>
 {
 public:
-    enum class Type { off = 0, yamahaRcp, behringerX32, yamahaDm7 };
+    enum class Type { off = 0, yamahaRcp, behringerX32, yamahaDm7, digicoS21 };
 
     struct CardSlot
     {
@@ -48,6 +52,15 @@ public:
 
         int dm7Side = 0; // DM7: 0 = scene list A, 1 = scene list B (Split mode)
 
+        // DiGiCo S21: the console's OSC receive port, the port it sends to
+        // (set the controller's IP and this port on the console), and the
+        // addresses. "{n}" is the channel number (inputs 1-60).
+        int digicoSendPort = 8000;
+        int digicoListenPort = 8001;
+        juce::String digicoNameAddress { "/channel/{n}/input/name" };
+        juce::String digicoSnapshotAddress { "/digico/snapshots/fire" };   // the console reports the snapshot number here
+        juce::String digicoNextAddress { "/digico/snapshots/next" };       // "previous" is this with "next" swapped
+
         juce::String name;            // label shown in LiveRack, e.g. "FOH CL5"
         std::vector<CardSlot> slots;  // what's in the console's card slots
     };
@@ -72,6 +85,7 @@ public:
             case Type::yamahaRcp:    return { 72, 24, 8 };
             case Type::yamahaDm7:    return { 72, 24, 8 };
             case Type::behringerX32: return { 32, 16, 6 };
+            case Type::digicoS21:    return { 60, 0, 0 };
             case Type::off:          break;
         }
         return {};
@@ -85,6 +99,7 @@ public:
     // The question that asks the console for one position's name ("" if none)
     static juce::String rcpNameRequest (Type, int position);
     static juce::String x32NameAddress (int position);
+    static juce::String digicoNameAddress (const juce::String& pattern, int position);   // "" if not an S21 input
 
     // X32: listen for the next recall-type message and use its address
     void startLearning();
@@ -136,7 +151,9 @@ private:
     void timerCallback() override;
     void oscMessageReceived (const juce::OSCMessage&) override;
     void handleRcpLine (const juce::String&);
-    void sendX32 (const juce::String& address);
+    void sendOsc (const juce::String& address);
+    void handleDigico (const juce::OSCMessage&, const juce::String& address);
+    void digicoHello();
     void sceneChanged (int scene, const juce::String& exact = {});
     juce::String lastSceneText;
     void addLog (const juce::String&);
@@ -153,7 +170,7 @@ private:
     juce::StringArray incoming;
 
     bool connected = false;
-    bool x32Primed = false;
+    bool x32Primed = false;      // also used by the S21's snapshot query
     bool learning = false;
     juce::uint32 learnStartedMs = 0;
     int currentScene = -1;
@@ -172,4 +189,7 @@ private:
 
     juce::StringArray log;
     int logCounter = 0;
+   #if LIVERACK_PREVIEW_HOOKS
+    juce::StringArray testSent;   // what the link would have sent (tests only)
+   #endif
 };

@@ -101,3 +101,20 @@ so no fade can be played, and plugins need the new block size. Preparing them
 once with a big block size to skip that would change how some plugins behave on
 a live rig. **Cost:** a short gap and one counted dropout when the buffer is
 changed; the guide says to do it outside a service (#58).
+
+## DiGiCo S21 link: two addresses are settings, DiGiCo's list is the default (#96)
+DiGiCo's own OSC Commands list and a user's Companion notes (from a real S21)
+disagree on two addresses: the channel name (`/channel/N/input/name` vs
+`/channel/N/name`) and next/previous snapshot (`/digico/snapshots/next` vs
+`/digico/snapshots/fire/next`). **Decision:** both are settings on the console
+link, shown in its panel as editable lists holding both spellings. The default
+is DiGiCo's own list, the vendor's document; the notes' version is one click
+away. We can't tell which is right without a real console, so nothing is
+guessed in code. Previous snapshot is the "next" address with `next` swapped for
+`previous`. The snapshot number is read from `/digico/snapshots/fire` as an int
+(also a setting): that address is our assumption from "most commands are
+two-way", not something either document states. Only inputs 1-60 are followed.
+Fader and mute are not part of the link (the CL and X32 links don't do them
+either). Labelled "DiGiCo S21 (untested)" wherever a console type is chosen
+until someone has tried it on a real S21. Typos in DiGiCo's list (polarity
+address, band gain range) are not used.

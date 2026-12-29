@@ -33,6 +33,11 @@ private:
     juce::Label followLabel { {}, "X32 follows" }, triggerLabel;
     juce::ComboBox followBox, sideBox;
     juce::TextButton learnButton { "Learn" };
+    // DiGiCo S21 (shown only for it)
+    juce::Label portsLabel { {}, "Ports" }, nameAddrLabel { {}, "Name address" },
+                snapAddrLabel { {}, "Snapshot address" }, nextAddrLabel { {}, "Next snapshot" };
+    juce::TextEditor sendPortEditor, listenPortEditor;
+    juce::ComboBox nameAddrBox, snapAddrBox, nextAddrBox;   // editable: pick one of the known addresses or type one
     juce::ToggleButton recallToggle { "Recall a snapshot when the console recalls a scene" },
                        followToggle { "Select the matching rack when a channel is selected" };
     std::unique_ptr<juce::FileChooser> chooser;

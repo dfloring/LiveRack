@@ -52,7 +52,7 @@ A short map for anyone (or any agent) changing the code. JUCE 8, C++17.
 - `WebRemote`: the HTTP / WebSocket server: the iPad page (`Resources/web/`),
   `/live` (the protocol), `/view` (plugin and app window pictures, from
   `PluginViewCapture*`), `/state` (old polling), the UDP beacon. Protocol notes: README.
-- `ConsoleLink`: Yamaha RCP (CL / QL / DM7) and X32 OSC: scene recall, channel follow.
+- `ConsoleLink`: Yamaha RCP (CL / QL / DM7), X32 OSC and DiGiCo S21 OSC (untested): scene recall, channel follow, channel names.
 - `OscRemote`: OSC control (Companion: `companion-module-liverack-host/`).
 - `ServerMode` (start at login, restart after a crash, start other apps) and
   `ServerCheck` (what could make an unattended computer drop out).

@@ -2089,6 +2089,72 @@ struct PreviewHooks
             });
 
         // /liverack/ping must be answered (the Companion module reads that as "alive")
+        if (open == "digicos21")
+            juce::Timer::callAfterDelay (600, []
+            {
+                // A fake S21: no socket, no network. The link is given what the console would send
+                // and we read what it would have sent back.
+                auto say = [] (const juce::String& t) { std::cerr << "S21 " << t << std::endl; };
+                ConsoleLink link;
+                ConsoleLink::Settings s;
+                s.type = ConsoleLink::Type::digicoS21;    // no address: nothing is opened
+                link.setSettings (s);
+                auto msg = [] (const juce::String& address, auto... args)
+                {
+                    juce::OSCMessage o { juce::OSCAddressPattern (address) };
+                    (o.addArgument (args), ...);
+                    return o;
+                };
+
+                link.digicoHello();
+                say ("on connect it sends " + juce::String (link.testSent.size()) + " messages (expect 62), first '" + link.testSent[0] + "' (expect '/console/resend'), then '"
+                     + link.testSent[1] + "', names '" + link.testSent[2] + "'..'" + link.testSent[61] + "'");
+
+                link.oscMessageReceived (msg ("/channel/1/input/name", juce::String ("Kick")));
+                link.oscMessageReceived (msg ("/channel/61/input/name", juce::String ("Nowhere")));   // not an input: ignored
+                link.oscMessageReceived (msg ("/channel/70/input/name", juce::String ("Aux")));       // aux: not in the first version
+                say ("name 1 '" + link.getChannelName (1) + "' (expect 'Kick'), names listed " + juce::String (link.getChannelNames().size()) + " (expect 1)");
+                link.oscMessageReceived (msg ("/channel/1/input/name", juce::String ("Kick In")));
+                say ("renamed on the console: '" + link.getChannelName (1) + "' (expect 'Kick In')");
+
+                int recalled = -1, recalls = 0;
+                link.onSceneRecalled = [&] (int scene, const juce::String&) { recalled = scene; ++recalls; };
+                link.oscMessageReceived (msg ("/digico/snapshots/fire", 5));   // the answer to our question on connect
+                say ("the first snapshot number is the current one, no recall: recalls " + juce::String (recalls) + " (expect 0), current " + juce::String (link.getCurrentScene()) + " (expect 5)");
+                link.oscMessageReceived (msg ("/digico/snapshots/fire", 7));
+                say ("snapshot 7 on the console: recalled " + juce::String (recalled) + " (expect 7), recalls " + juce::String (recalls) + " (expect 1)");
+                link.testSent.clear();
+                link.oscMessageReceived (msg ("/digico/snapshots/next"));
+                say ("next on the console: it asks for the number again '" + link.testSent.joinIntoString (",") + "' (expect '/digico/snapshots/fire')");
+                link.oscMessageReceived (msg ("/digico/snapshots/fire/next"));   // the other spelling is not this link's setting
+                say ("the other next address is ignored: sent " + juce::String (link.testSent.size()) + " (expect 1)");
+
+                // The other address from the notes, chosen in the settings
+                s.digicoNameAddress = "/channel/{n}/name";
+                s.digicoNextAddress = "/digico/snapshots/fire/next";
+                s.digicoSendPort = 9000;
+                s.digicoListenPort = 9001;
+                link.setSettings (s);
+                link.testSent.clear();
+                link.digicoHello();
+                say ("with the notes' addresses it asks '" + link.testSent[2] + "' (expect '/channel/1/name')");
+                link.oscMessageReceived (msg ("/channel/2/name", juce::String ("Snare")));
+                link.oscMessageReceived (msg ("/channel/3/input/name", juce::String ("Hat")));   // the other spelling: ignored
+                say ("name 2 '" + link.getChannelName (2) + "' (expect 'Snare'), name 3 '" + link.getChannelName (3) + "' (expect '')");
+                link.testSent.clear();
+                link.oscMessageReceived (msg ("/digico/snapshots/fire/previous"));
+                say ("previous follows the next setting: sent '" + link.testSent.joinIntoString (",") + "' (expect '/digico/snapshots/fire')");
+
+                // Over the network and in the settings file
+                const auto back = ConsoleLink::settingsFromVar (ConsoleLink::settingsToVar (s));
+                say ("settings over the network: type " + ConsoleLink::typeName (back.type) + " (expect 'DiGiCo S21 (untested)'), ports " + juce::String (back.digicoSendPort) + "/" + juce::String (back.digicoListenPort)
+                     + " (expect 9000/9001), name '" + back.digicoNameAddress + "', next '" + back.digicoNextAddress + "'");
+                const auto old = ConsoleLink::settingsFromVar (juce::JSON::parse ("{\"type\":4}"));
+                say ("a server without these settings: ports " + juce::String (old.digicoSendPort) + "/" + juce::String (old.digicoListenPort) + " (expect 8000/8001), name '" + old.digicoNameAddress
+                     + "' (expect '/channel/{n}/input/name'), next '" + old.digicoNextAddress + "' (expect '/digico/snapshots/next')");
+                say ("layout: " + juce::String (ConsoleLink::layoutFor (ConsoleLink::Type::digicoS21).total()) + " channels (expect 60)");
+            });
+
         if (open == "oscping")
             juce::Timer::callAfterDelay (1500, [&m]
             {

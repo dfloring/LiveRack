@@ -12,6 +12,7 @@ ConsoleLinkPanel::ConsoleLinkPanel (LiveConnection& l, int console)
     typeBox.addItem ("Yamaha CL/QL (RCP)", 2);
     typeBox.addItem ("Behringer X32 (OSC)", 3);
     typeBox.addItem ("Yamaha DM7 (RCP)", 4);
+    typeBox.addItem ("DiGiCo S21 (untested)", 5);
     typeBox.onChange = [this] { timerCallback(); resized(); };
 
     sideBox.addItem ("Scene list A", 1);
@@ -19,6 +20,23 @@ ConsoleLinkPanel::ConsoleLinkPanel (LiveConnection& l, int console)
     sideBox.setSelectedId (s.dm7Side + 1, juce::dontSendNotification);
     sideBox.onChange = [this] { apply(); };
     typeBox.setSelectedId ((int) s.type + 1, juce::dontSendNotification);
+
+    // The two documents we have disagree on the name and next-snapshot addresses (docs/DECISIONS.md)
+    for (auto* b : { &nameAddrBox, &snapAddrBox, &nextAddrBox })
+        b->setEditableText (true);
+    nameAddrBox.addItem ("/channel/{n}/input/name", 1);
+    nameAddrBox.addItem ("/channel/{n}/name", 2);
+    snapAddrBox.addItem ("/digico/snapshots/fire", 1);
+    nextAddrBox.addItem ("/digico/snapshots/next", 1);
+    nextAddrBox.addItem ("/digico/snapshots/fire/next", 2);
+    nameAddrBox.setText (s.digicoNameAddress, juce::dontSendNotification);
+    snapAddrBox.setText (s.digicoSnapshotAddress, juce::dontSendNotification);
+    nextAddrBox.setText (s.digicoNextAddress, juce::dontSendNotification);
+    sendPortEditor.setText (juce::String (s.digicoSendPort), false);
+    listenPortEditor.setText (juce::String (s.digicoListenPort), false);
+    sendPortEditor.setTooltip ("The console's OSC receive port (Extensions > OSC Control)");
+    listenPortEditor.setTooltip ("The port LiveRack listens on: set it as the controller's send port on the console");
+    nameAddrBox.setTooltip ("{n} is the channel number. DiGiCo's list says /channel/{n}/input/name, a user's notes say /channel/{n}/name");
 
     addressEditor.setText (s.address, false);
     addressEditor.setTextToShowWhenEmpty ("e.g. 192.168.0.128", juce::Colours::grey);
@@ -53,7 +71,9 @@ ConsoleLinkPanel::ConsoleLinkPanel (LiveConnection& l, int console)
     for (auto* c : std::initializer_list<juce::Component*> {
              &typeLabel, &addressLabel, &folderLabel, &folderPath, &statusLabel, &logLabel,
              &typeBox, &addressEditor, &logView, &folderButton, &applyButton,
-             &recallToggle, &followToggle, &followLabel, &followBox, &learnButton, &triggerLabel, &sideBox })
+             &recallToggle, &followToggle, &followLabel, &followBox, &learnButton, &triggerLabel, &sideBox,
+             &portsLabel, &nameAddrLabel, &snapAddrLabel, &nextAddrLabel, &sendPortEditor, &listenPortEditor,
+             &nameAddrBox, &snapAddrBox, &nextAddrBox })
         addAndMakeVisible (c);
 
     // Importing old scene files reads a folder on the computer with the audio
@@ -65,7 +85,7 @@ ConsoleLinkPanel::ConsoleLinkPanel (LiveConnection& l, int console)
 
     startTimerHz (4);
     timerCallback();
-    setSize (680, 560);
+    setSize (680, 680);
 }
 
 ConsoleLinkPanel::~ConsoleLinkPanel()
@@ -85,6 +105,29 @@ void ConsoleLinkPanel::resized()
     r = row();
     addressLabel.setBounds (r.removeFromLeft (110));
     addressEditor.setBounds (r.removeFromLeft (240));
+
+    const bool s21 = typeBox.getSelectedId() == 5;
+    for (auto* c : std::initializer_list<juce::Component*> { &portsLabel, &nameAddrLabel, &snapAddrLabel, &nextAddrLabel,
+                                                             &sendPortEditor, &listenPortEditor, &nameAddrBox, &snapAddrBox, &nextAddrBox })
+        c->setVisible (s21);
+
+    if (s21)
+    {
+        r = row();
+        portsLabel.setBounds (r.removeFromLeft (110));
+        sendPortEditor.setBounds (r.removeFromLeft (110));
+        r.removeFromLeft (10);
+        listenPortEditor.setBounds (r.removeFromLeft (110));
+        r = row();
+        nameAddrLabel.setBounds (r.removeFromLeft (110));
+        nameAddrBox.setBounds (r.removeFromLeft (240));
+        r = row();
+        snapAddrLabel.setBounds (r.removeFromLeft (110));
+        snapAddrBox.setBounds (r.removeFromLeft (240));
+        r = row();
+        nextAddrLabel.setBounds (r.removeFromLeft (110));
+        nextAddrBox.setBounds (r.removeFromLeft (240));
+    }
 
     r = row();
     followLabel.setBounds (r.removeFromLeft (110));
@@ -154,6 +197,11 @@ void ConsoleLinkPanel::apply()
     s.followSelection = followToggle.getToggleState();
     s.x32Follow       = juce::jmax (0, followBox.getSelectedId() - 1);
     s.dm7Side         = juce::jmax (0, sideBox.getSelectedId() - 1);
+    s.digicoSendPort   = juce::jlimit (1, 65535, sendPortEditor.getText().getIntValue());
+    s.digicoListenPort = juce::jlimit (1, 65535, listenPortEditor.getText().getIntValue());
+    s.digicoNameAddress     = nameAddrBox.getText().trim();
+    s.digicoSnapshotAddress = snapAddrBox.getText().trim();
+    s.digicoNextAddress     = nextAddrBox.getText().trim();
 
     const auto now = live.getConsole (index).settings;
 
