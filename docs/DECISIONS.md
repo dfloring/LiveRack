@@ -101,3 +101,11 @@ so no fade can be played, and plugins need the new block size. Preparing them
 once with a big block size to skip that would change how some plugins behave on
 a live rig. **Cost:** a short gap and one counted dropout when the buffer is
 changed; the guide says to do it outside a service (#58).
+
+## The ASIO SDK is pinned to Steinberg 2.3.4
+CI downloads `ASIO-SDK_2.3.4_2025-10-15.zip` from download.steinberg.net and checks its
+SHA-256. **Why:** `steinberg.net/asiosdk` always serves the newest SDK, and 2.3.5
+(10 Dec 2026) no longer compiles with JUCE 8.0.4 (`long *` vs `ASIOInt32 *`, #98). 2.3.4 is
+what the last green builds used. **Cost:** move the pin by hand when we upgrade JUCE.
+The old fallback to a git mirror is gone, because a silent fallback to unknown code is
+worse than a red build.
