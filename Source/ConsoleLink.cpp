@@ -115,6 +115,7 @@ juce::String ConsoleLink::typeName (Type t)
         case Type::yamahaRcp:    return "Yamaha CL/QL";
         case Type::yamahaDm7:    return "Yamaha DM7";
         case Type::behringerX32: return "Behringer X32";
+        case Type::digicoS21:    return "DiGiCo S21 (untested)";
         case Type::off:          break;
     }
     return "Off";
@@ -169,10 +170,32 @@ void ConsoleLink::start()
         oscSender.connectToSocket (*oscSocket, host, 10023);
 
         addLog ("Talking to X32 at " + host + ":10023");
-        sendX32 ("/xremote");
-        sendX32 ("/-show/prepos/current");
-        sendX32 ("/-stat/selidx");
+        sendOsc ("/xremote");
+        sendOsc ("/-show/prepos/current");
+        sendOsc ("/-stat/selidx");
         requestNames();
+    }
+    else if (settings.type == Type::digicoS21)
+    {
+        // The console sends to the port set in its OSC Control; we send to its receive port
+        oscSocket = std::make_unique<juce::DatagramSocket> (false);
+
+        if (! oscSocket->bindToPort (settings.digicoListenPort))
+        {
+            addLog ("Couldn't open UDP port " + juce::String (settings.digicoListenPort) + " (is it in use?)");
+            oscSocket.reset();
+            return;
+        }
+
+        SocketUtil::keepInThisProcess (*oscSocket);
+
+        oscReceiver.addListener (this);
+        oscReceiver.connectToSocket (*oscSocket);
+        oscSender.connectToSocket (*oscSocket, host, settings.digicoSendPort);
+
+        addLog ("DiGiCo S21 (untested): sending to " + host + ":" + juce::String (settings.digicoSendPort)
+                + ", listening on " + juce::String (settings.digicoListenPort));
+        digicoHello();
     }
 }
 
@@ -217,7 +240,23 @@ int ConsoleLink::positionForRcpName (const juce::String& path, int index) const
 void ConsoleLink::requestNames()
 {
     for (int p = 1; p <= layoutFor (settings.type).total(); ++p)
-        sendX32 (x32NameAddress (p));
+        sendOsc (settings.type == Type::digicoS21 ? digicoNameAddress (settings.digicoNameAddress, p) : x32NameAddress (p));
+}
+
+// A message with no arguments asks the S21 for the value; "resend" makes it push everything
+void ConsoleLink::digicoHello()
+{
+    x32Primed = false;     // the answer to every hello is the current snapshot, not a recall
+    sendOsc ("/console/resend");
+    sendOsc (settings.digicoSnapshotAddress);
+    requestNames();
+}
+
+juce::String ConsoleLink::digicoNameAddress (const juce::String& pattern, int position)
+{
+    if (position < 1 || position > layoutFor (Type::digicoS21).total())
+        return {};
+    return pattern.replace ("{n}", juce::String (position));
 }
 
 void ConsoleLink::setChannelName (int position, const juce::String& name)
@@ -317,11 +356,23 @@ void ConsoleLink::timerCallback()
         addLog ("Learning timed out: no recall message seen. Check the log for what the X32 sent.");
     }
 
+    if (settings.type == Type::digicoS21 && oscSocket != nullptr)
+    {
+        if (++ticks % 100 == 0)
+            sendOsc ("/console/ping");   // any answer counts as alive
+
+        const bool was = connected;
+        connected = lastOscReceivedMs != 0
+                 && juce::Time::getMillisecondCounter() - lastOscReceivedMs < 15000;
+        if (connected && ! was)
+            digicoHello();
+    }
+
     if (settings.type == Type::behringerX32 && oscSocket != nullptr)
     {
         // The X32 stops sending updates unless /xremote is renewed within 10 s
         if (++ticks % 160 == 0)
-            sendX32 ("/xremote");
+            sendOsc ("/xremote");
 
         const bool was = connected;
         connected = lastOscReceivedMs != 0
@@ -388,10 +439,17 @@ juce::String ConsoleLink::rcpSceneList() const
     return "MIXER:Lib/Scene";
 }
 
-void ConsoleLink::sendX32 (const juce::String& address)
+void ConsoleLink::sendOsc (const juce::String& address)
 {
-    if (oscSocket != nullptr)
-        oscSender.send (juce::OSCMessage (juce::OSCAddressPattern (address)));
+   #if LIVERACK_PREVIEW_HOOKS
+    testSent.add (address);
+   #endif
+    if (oscSocket == nullptr)
+        return;
+
+    // An address typed into the S21's settings may not be valid OSC: the pattern constructor throws
+    try { oscSender.send (juce::OSCMessage (juce::OSCAddressPattern (address))); }
+    catch (const juce::OSCFormatError&) { addLog ("Not a valid OSC address: " + address); }
 }
 
 void ConsoleLink::oscMessageReceived (const juce::OSCMessage& m)
@@ -410,6 +468,12 @@ void ConsoleLink::oscMessageReceived (const juce::OSCMessage& m)
         else                      text << "?";
     }
     addLog (text);
+
+    if (settings.type == Type::digicoS21)
+    {
+        handleDigico (m, address);
+        return;
+    }
 
     // /ch/01/config/name "Kick"  (also /bus/NN and /mtx/NN)
     if (m.size() == 1 && m[0].isString() && address.endsWith ("/config/name"))
@@ -462,6 +526,40 @@ void ConsoleLink::oscMessageReceived (const juce::OSCMessage& m)
         if (value >= 0 && value < 32 && onChannelSelected != nullptr)
             channelSelected (value + 1);
     }
+}
+
+// S21: a name arrives as a string on the channel's name address, the snapshot
+// number as an int on the snapshot address. Next / previous (if the console
+// sends them) don't carry a number, so ask for it again.
+void ConsoleLink::handleDigico (const juce::OSCMessage& m, const juce::String& address)
+{
+    if (m.size() == 1 && m[0].isString())
+    {
+        for (int p = 1; p <= layoutFor (Type::digicoS21).total(); ++p)
+            if (digicoNameAddress (settings.digicoNameAddress, p) == address)
+            {
+                setChannelName (p, m[0].getString());
+                return;
+            }
+        return;
+    }
+
+    if (address == settings.digicoSnapshotAddress && m.size() >= 1 && m[0].isInt32())
+    {
+        const int value = m[0].getInt32();
+        if (! x32Primed)
+        {
+            x32Primed = true;      // the answer to our own question on connect: no recall
+            currentScene = value;
+            return;
+        }
+        sceneChanged (value);
+        return;
+    }
+
+    if (address == settings.digicoNextAddress
+        || address == settings.digicoNextAddress.replace ("next", "previous"))
+        sendOsc (settings.digicoSnapshotAddress);
 }
 
 void ConsoleLink::sceneChanged (int scene, const juce::String& exactText)
@@ -530,6 +628,11 @@ void ConsoleLink::saveSettingsTo (const juce::File& file) const
     xml.setAttribute ("followSelection", settings.followSelection);
     xml.setAttribute ("x32Follow", settings.x32Follow);
     xml.setAttribute ("dm7Side", settings.dm7Side);
+    xml.setAttribute ("digicoSendPort", settings.digicoSendPort);
+    xml.setAttribute ("digicoListenPort", settings.digicoListenPort);
+    xml.setAttribute ("digicoNameAddress", settings.digicoNameAddress);
+    xml.setAttribute ("digicoSnapshotAddress", settings.digicoSnapshotAddress);
+    xml.setAttribute ("digicoNextAddress", settings.digicoNextAddress);
     xml.setAttribute ("name", settings.name);
     for (auto& c : settings.slots)
     {
@@ -552,8 +655,13 @@ void ConsoleLink::loadSettingsFrom (const juce::File& file)
         return;
 
     Settings s;
-    s.type            = (Type) juce::jlimit (0, 3, xml->getIntAttribute ("type", 0));
+    s.type            = (Type) juce::jlimit (0, 4, xml->getIntAttribute ("type", 0));
     s.dm7Side         = juce::jlimit (0, 1, xml->getIntAttribute ("dm7Side", 0));
+    s.digicoSendPort   = juce::jlimit (1, 65535, xml->getIntAttribute ("digicoSendPort", s.digicoSendPort));
+    s.digicoListenPort = juce::jlimit (1, 65535, xml->getIntAttribute ("digicoListenPort", s.digicoListenPort));
+    s.digicoNameAddress     = xml->getStringAttribute ("digicoNameAddress", s.digicoNameAddress);
+    s.digicoSnapshotAddress = xml->getStringAttribute ("digicoSnapshotAddress", s.digicoSnapshotAddress);
+    s.digicoNextAddress     = xml->getStringAttribute ("digicoNextAddress", s.digicoNextAddress);
     s.address         = xml->getStringAttribute ("address");
     s.recallScenes    = xml->getBoolAttribute ("recallScenes", true);
     s.followSelection = xml->getBoolAttribute ("followSelection", true);
@@ -629,6 +737,11 @@ juce::var ConsoleLink::settingsToVar (const Settings& s)
     o->setProperty ("followSelection", s.followSelection);
     o->setProperty ("x32Follow", s.x32Follow);
     o->setProperty ("dm7Side", s.dm7Side);
+    o->setProperty ("digicoSendPort", s.digicoSendPort);
+    o->setProperty ("digicoListenPort", s.digicoListenPort);
+    o->setProperty ("digicoNameAddress", s.digicoNameAddress);
+    o->setProperty ("digicoSnapshotAddress", s.digicoSnapshotAddress);
+    o->setProperty ("digicoNextAddress", s.digicoNextAddress);
     o->setProperty ("name", s.name);
     juce::Array<juce::var> triggers;
     for (auto& t : s.x32Trigger)
@@ -652,12 +765,18 @@ juce::var ConsoleLink::settingsToVar (const Settings& s)
 ConsoleLink::Settings ConsoleLink::settingsFromVar (const juce::var& v)
 {
     Settings s;
-    s.type            = (Type) juce::jlimit (0, 3, (int) v["type"]);
+    s.type            = (Type) juce::jlimit (0, 4, (int) v["type"]);
     s.address         = v["address"].toString();
     s.recallScenes    = v.hasProperty ("recallScenes") ? (bool) v["recallScenes"] : true;
     s.followSelection = v.hasProperty ("followSelection") ? (bool) v["followSelection"] : true;
     s.x32Follow       = juce::jlimit (0, 2, (int) v["x32Follow"]);
     s.dm7Side         = juce::jlimit (0, 1, (int) v["dm7Side"]);
+    // Older servers don't send these: keep the defaults
+    if (v.hasProperty ("digicoSendPort"))   s.digicoSendPort   = juce::jlimit (1, 65535, (int) v["digicoSendPort"]);
+    if (v.hasProperty ("digicoListenPort")) s.digicoListenPort = juce::jlimit (1, 65535, (int) v["digicoListenPort"]);
+    if (v["digicoNameAddress"].toString().isNotEmpty())     s.digicoNameAddress     = v["digicoNameAddress"].toString();
+    if (v["digicoSnapshotAddress"].toString().isNotEmpty()) s.digicoSnapshotAddress = v["digicoSnapshotAddress"].toString();
+    if (v["digicoNextAddress"].toString().isNotEmpty())     s.digicoNextAddress     = v["digicoNextAddress"].toString();
     s.name            = v["name"].toString();
     if (auto* t = v["x32Trigger"].getArray())
         for (int i = 0; i < juce::jmin (3, t->size()); ++i)
