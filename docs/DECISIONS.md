@@ -118,3 +118,11 @@ Fader and mute are not part of the link (the CL and X32 links don't do them
 either). Labelled "DiGiCo S21 (untested)" wherever a console type is chosen
 until someone has tried it on a real S21. Typos in DiGiCo's list (polarity
 address, band gain range) are not used.
+
+## The ASIO SDK is pinned to Steinberg 2.3.4
+CI downloads `ASIO-SDK_2.3.4_2025-10-15.zip` from download.steinberg.net and checks its
+SHA-256. **Why:** `steinberg.net/asiosdk` always serves the newest SDK, and 2.3.5
+(10 Dec 2026) no longer compiles with JUCE 8.0.4 (`long *` vs `ASIOInt32 *`, #98). 2.3.4 is
+what the last green builds used. **Cost:** move the pin by hand when we upgrade JUCE.
+The old fallback to a git mirror is gone, because a silent fallback to unknown code is
+worse than a red build.

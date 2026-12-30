@@ -87,17 +87,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Get the ASIO SDK (Steinberg, GPLv3 option)
+      - name: Get the ASIO SDK (Steinberg 2.3.4, pinned, GPLv3 option)
         shell: pwsh
         run: |
+          # Pinned: 2.3.5 (Dec 2026) no longer compiles with JUCE 8.0.4 (#98).
           New-Item -ItemType Directory -Force asio | Out-Null
-          try {
-            Invoke-WebRequest -Uri https://www.steinberg.net/asiosdk -OutFile asiosdk.zip -MaximumRedirection 10
-            Expand-Archive asiosdk.zip -DestinationPath asio -Force
-          } catch {
-            Write-Host "Steinberg download failed ($_), using a mirror"
-            git clone --depth 1 https://github.com/jcelerier/asio-2 asio/asio-2
-          }
+          Invoke-WebRequest -Uri https://download.steinberg.net/sdk_downloads/ASIO-SDK_2.3.4_2025-10-15.zip -OutFile asiosdk.zip -MaximumRedirection 10
+          $hash = (Get-FileHash asiosdk.zip -Algorithm SHA256).Hash.ToLower()
+          if ($hash -ne 'd5ebf0c20dd2c5f43771fd0c1418f4b361bf52434ee670097cfa6b3a335e2eca') { throw "ASIO SDK checksum mismatch: $hash" }
+          Expand-Archive asiosdk.zip -DestinationPath asio -Force
           $header = Get-ChildItem -Recurse -Filter iasiodrv.h asio | Select-Object -First 1
           if (-not $header) { throw "ASIO SDK not found" }
           $sdk = $header.Directory.Parent.FullName
