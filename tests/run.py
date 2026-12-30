@@ -247,6 +247,7 @@ def scenarios():
                   r"S21 name 1 'Kick' \(expect 'Kick'\), names listed 1 \(expect 1\)",
                   r"S21 renamed on the console: 'Kick In' \(expect 'Kick In'\)",
                   r"S21 the first snapshot number is the current one, no recall: recalls 0 \(expect 0\), current 5 \(expect 5\)",
+                  r"S21 a second hello: its answer is no recall: recalls 0 \(expect 0\)",
                   r"S21 snapshot 7 on the console: recalled 7 \(expect 7\), recalls 1 \(expect 1\)",
                   r"S21 next on the console: it asks for the number again '/digico/snapshots/fire' \(expect '/digico/snapshots/fire'\)",
                   r"S21 the other next address is ignored: sent 1 \(expect 1\)",

@@ -246,6 +246,7 @@ void ConsoleLink::requestNames()
 // A message with no arguments asks the S21 for the value; "resend" makes it push everything
 void ConsoleLink::digicoHello()
 {
+    x32Primed = false;     // the answer to every hello is the current snapshot, not a recall
     sendOsc ("/console/resend");
     sendOsc (settings.digicoSnapshotAddress);
     requestNames();

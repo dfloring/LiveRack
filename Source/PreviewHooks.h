@@ -2121,6 +2121,9 @@ struct PreviewHooks
                 link.onSceneRecalled = [&] (int scene, const juce::String&) { recalled = scene; ++recalls; };
                 link.oscMessageReceived (msg ("/digico/snapshots/fire", 5));   // the answer to our question on connect
                 say ("the first snapshot number is the current one, no recall: recalls " + juce::String (recalls) + " (expect 0), current " + juce::String (link.getCurrentScene()) + " (expect 5)");
+                link.digicoHello();   // the timer says hello again once connected: the answer is still no recall
+                link.oscMessageReceived (msg ("/digico/snapshots/fire", 5));
+                say ("a second hello: its answer is no recall: recalls " + juce::String (recalls) + " (expect 0)");
                 link.oscMessageReceived (msg ("/digico/snapshots/fire", 7));
                 say ("snapshot 7 on the console: recalled " + juce::String (recalled) + " (expect 7), recalls " + juce::String (recalls) + " (expect 1)");
                 link.testSent.clear();
