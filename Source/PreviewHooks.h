@@ -248,6 +248,41 @@ struct PreviewHooks
                       << m.engine.getRackConfig (before + 2).name << "' (expect 'Drum,Snare,Tom 2' then 'Solo,Snare,Tom 2')" << std::endl;
         }
 
+        // "Name racks... > From console": fills racks still called Rack N from the console's names, keeps names
+        // the user set or typed, applies nothing until OK
+        {
+            if (m.consoles.empty())
+                m.live.addConsole();
+            ConsoleLink::Settings cs;
+            cs.type = ConsoleLink::Type::yamahaRcp;
+            cs.address = "127.0.0.1";
+            m.consoles[0]->setSettings (cs);
+            auto& con = *m.consoles[0];
+            con.handleRcpLine ("OK get MIXER:Current/InCh/Label/Name 0 0 \"Kick Drum\"");
+            con.handleRcpLine ("OK get MIXER:Current/InCh/Label/Name 1 0 \"Snare Top\"");
+            con.handleRcpLine ("OK get MIXER:Current/InCh/Label/Name 2 0 \"Bass DI\"");
+            m.engine.setRackName (before, "Rack 7");        // default: gets filled
+            m.engine.setRackName (before + 1, "My Snare");  // set by the user: kept
+            m.engine.setRackName (before + 2, "Rack");      // default, but not linked: untouched
+            m.live.setRackConsoleLinks (before, 0, 1, 0);
+            m.live.setRackConsoleLinks (before + 1, 0, 2, 0);
+            NameRacksDialog d (m.live);
+            d.fillFromConsole();
+            const auto filledBox = d.getNames().replace ("\n", "|");
+            const auto note = d.getStatus();
+            const auto untouched = m.engine.getRackConfig (before).name + "," + m.engine.getRackConfig (before + 1).name;
+            d.apply();
+            std::cerr << "ADDRACKS from console: box '" << filledBox << "' note '" << note << "' before OK '" << untouched << "' after OK '"
+                      << m.engine.getRackConfig (before).name << "," << m.engine.getRackConfig (before + 1).name << "," << m.engine.getRackConfig (before + 2).name
+                      << "' (expect box starting 'Kick Drum|My Snare|Rack', 1 filled 1 kept, before 'Rack 7,My Snare', after 'Kick Drum,My Snare,Rack')" << std::endl;
+            // Typed over in the box first: the typed name wins
+            m.engine.setRackName (before, "Rack 8");
+            NameRacksDialog d2 (m.live);
+            d2.setNames ("Lead\nMy Snare\nRack");
+            d2.fillFromConsole();
+            std::cerr << "ADDRACKS from console typed: '" << d2.getNames().replace ("\n", "|") << "' (expect 'Lead|My Snare|Rack')" << std::endl;
+        }
+
         m.engine.setCurrentPage (-1);
         const int n2 = m.engine.getNumRacks();
         m.addRacks (AddRacks::parse ("Overhead /st", false, 0, n2));

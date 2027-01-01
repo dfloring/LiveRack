@@ -17,7 +17,7 @@ NameRacksDialog::NameRacksDialog (LiveConnection& l) : live (l), racks (l.getVis
     names.setColour (juce::TextEditor::outlineColourId, Theme::border);
     names.setColour (juce::TextEditor::focusedOutlineColourId, Theme::accent);
     names.setText (current.joinIntoString ("\n"), false);
-    names.onTextChange = [this] { refresh(); };
+    names.onTextChange = [this] { fillNote = {}; refresh(); };
     addAndMakeVisible (names);
 
     for (auto* lb : { &hintLabel, &countLabel })
@@ -31,6 +31,9 @@ NameRacksDialog::NameRacksDialog (LiveConnection& l) : live (l), racks (l.getVis
     okButton.onClick = [this] { apply(); };
     cancelButton.onClick = [this] { close(); };
     cancelButton.addShortcut (juce::KeyPress (juce::KeyPress::escapeKey));
+    consoleButton.setTooltip ("Fill in names from the console's channels, for racks linked to one and still called Rack. Names you set are kept. Nothing changes until OK.");
+    consoleButton.onClick = [this] { fillFromConsole(); };
+    addAndMakeVisible (consoleButton);
     addAndMakeVisible (okButton);
     addAndMakeVisible (cancelButton);
 
@@ -63,9 +66,27 @@ void NameRacksDialog::setNames (const juce::String& t)
 void NameRacksDialog::refresh()
 {
     const int lines = AddRacks::numLines (names.getText());
+    if (fillNote.isNotEmpty())
+    {
+        countLabel.setText (fillNote, juce::dontSendNotification);
+        countLabel.setColour (juce::Label::textColourId, Theme::text);
+        return;
+    }
     countLabel.setText (juce::String (lines) + (lines == 1 ? " line, " : " lines, ") + juce::String ((int) racks.size())
                         + (racks.size() == 1 ? " rack" : " racks"), juce::dontSendNotification);
     countLabel.setColour (juce::Label::textColourId, lines == (int) racks.size() ? Theme::textDim : Theme::text);
+}
+
+void NameRacksDialog::fillFromConsole()
+{
+    int filled = 0, kept = 0;
+    const auto lines = AddRacks::fillFromConsole (live, racks, names.getText(), filled, kept);
+    names.setText (lines.joinIntoString ("\n"), false);
+    refresh();
+    fillNote = filled == 0 && kept == 0 ? "No console names for these racks. Link racks in Routing > Console links."
+                                        : juce::String (filled) + " filled from the console" + (kept > 0 ? ", " + juce::String (kept) + " kept as you named them" : juce::String())
+                                          + ". Press OK to apply.";
+    refresh();
 }
 
 void NameRacksDialog::apply()
@@ -87,6 +108,7 @@ void NameRacksDialog::resized()
 {
     auto a = getLocalBounds().reduced (16);
     auto buttons = a.removeFromBottom (44);
+    consoleButton.setBounds (buttons.removeFromLeft (130));
     cancelButton.setBounds (buttons.removeFromRight (110));
     buttons.removeFromRight (10);
     okButton.setBounds (buttons.removeFromRight (110));

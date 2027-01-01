@@ -94,6 +94,8 @@ def scenarios():
                   r"ADDRACKS dialog: racks 3 can add 1 \(expect 3, 1\)",
                   r"ADDRACKS renames 'a\|\|b' 'a\|\|' 32 \(expect 'a\|\|b' 'a\|\|' 32\)",
                   r"ADDRACKS name racks: 'Drum,Snare,Tom 2' then 'Solo,Snare,Tom 2' \(expect ",
+                  r"ADDRACKS from console: box 'Kick Drum\|My Snare\|Rack.*' note '1 filled from the console, 1 kept as you named them\. Press OK to apply\.' before OK 'Rack 7,My Snare' after OK 'Kick Drum,My Snare,Rack' ",
+                  r"ADDRACKS from console typed: 'Lead\|My Snare\|Rack' \(expect ",
                   r"ADDRACKS on a page: racks \+3 names 'Kick,Snare,Tom' stereo 010 channels ok 1 all on the page 1 selected first 1 ",
                   r"ADDRACKS on All: on a page 0 stereo 1 channel ok 1 "]),
         S("snapshots", "Snapshot differences and MIDI program changes",

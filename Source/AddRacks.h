@@ -53,6 +53,46 @@ namespace AddRacks
         return out;
     }
 
+    // "Rack" or "Rack 7": a name nobody chose
+    inline bool isDefaultName (const juce::String& n)
+    {
+        const auto t = n.trim();
+        return t == "Rack" || (t.startsWith ("Rack ") && t.substring (5).containsOnly ("0123456789"));
+    }
+
+    // "Name racks... > From console": the box's lines with the console's channel names filled in
+    // for linked racks. Only a line still showing its rack's current name, and only when that
+    // name is a default ("Rack 3") or the console's own, is replaced; a name the user set or
+    // typed stays. Nothing is applied until OK. Works on RackEngine-like reads through
+    // LiveConnection, so Native and Client behave the same.
+    template <typename Source>
+    juce::StringArray fillFromConsole (Source& s, const std::vector<int>& racks, const juce::String& boxText, int& filled, int& kept)
+    {
+        auto lines = juce::StringArray::fromLines (boxText);
+        while (lines.size() < (int) racks.size())
+            lines.add ({});
+        filled = kept = 0;
+        for (int i = 0; i < (int) racks.size(); ++i)
+        {
+            const auto cfg = s.getRackConfig (racks[(size_t) i]);
+            if (cfg.consoleChannel < 1 || cfg.console < 0 || cfg.console >= s.getNumConsoles())
+                continue;
+            const auto names = s.getConsole (cfg.console).channelNames;
+            const auto wanted = juce::isPositiveAndBelow (cfg.consoleChannel - 1, names.size())
+                                    ? names[cfg.consoleChannel - 1].trim().substring (0, maxNameLength) : juce::String();
+            if (wanted.isEmpty() || lines[i].trim() == wanted)
+                continue;
+            if (lines[i].trim() == cfg.name.trim() && isDefaultName (cfg.name))
+            {
+                lines.set (i, wanted);
+                ++filled;
+            }
+            else
+                ++kept;
+        }
+        return lines;
+    }
+
     // First free channel on driver 1: after the last channel any rack there uses.
     // Works on RackEngine and LiveConnection (both have these two reads).
     template <typename Source>

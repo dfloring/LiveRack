@@ -9,6 +9,9 @@ once it has proven itself (Actions > Promote to stable). Services run stable.
 
 ## Unreleased
 
+New
+- **Rack names from the console.** In Name racks, a new "From console" button fills in the console's channel names for racks linked to a channel (CL5, X32, S21), on Native and LiveRack Client. It only fills racks still called "Rack" or "Rack 3"; names you set are kept, and nothing changes until you press OK (#79).
+
 ## 0.33.0 (2026-12-30)
 
 New
