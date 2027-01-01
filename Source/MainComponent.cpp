@@ -3,6 +3,7 @@
 #include "NameRacksDialog.h"
 #include "AppMode.h"
 #include "IsolatedPlugin.h"
+#include "EventLog.h"
 #include "ServerMode.h"
 #include "ConsoleLinkPanel.h"
 #include "AppSettings.h"
@@ -424,6 +425,7 @@ MainComponent::MainComponent()
         IsolatedPlugin::onEvent = [safe] (const juce::String& text)
         {
             if (safe == nullptr) return;
+            EventLog::get().log (EventLog::Level::problem, "Plugins", text);
             safe->consoleNote = text;
             safe->repaint();
         };
@@ -2274,6 +2276,7 @@ void MainComponent::saveShow (bool askForFile)
         addRecentShow (f);
         ignoreEditsUntil = juce::Time::getMillisecondCounter() + 500;
         consoleNote = "Saved " + f.getFileName();
+        EventLog::get().log (EventLog::Level::info, "Show", consoleNote);
         updateWindowTitle();
         repaint();
     };
@@ -2416,6 +2419,7 @@ void MainComponent::openShowFile (const juce::File& f)
     consoleNote = "Opened " + f.getFileName()
                 + (engine.getSnapshots().empty() ? juce::String()
                                                  : ", " + juce::String ((int) engine.getSnapshots().size()) + " snapshots");
+    EventLog::get().log (EventLog::Level::info, "Show", consoleNote);
 }
 
 void MainComponent::newShow()
@@ -2651,6 +2655,7 @@ void MainComponent::confirm (const juce::String& title, const juce::String& mess
 
 void MainComponent::showError (const juce::String& title, const juce::String& message)
 {
+    EventLog::get().log (EventLog::Level::warning, "Show", title + ": " + message);
     juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, title, message);
 }
 
@@ -2839,6 +2844,7 @@ void MainComponent::recallScene (int scene)
         if (xml == nullptr)
         {
             consoleNote = "Scene " + juce::String (scene) + ": no snapshot stored, racks unchanged";
+            EventLog::get().log (EventLog::Level::warning, "Snapshots", consoleNote);
             repaint();
             return;
         }
@@ -2847,6 +2853,7 @@ void MainComponent::recallScene (int scene)
         if (! engine.importSceneFile (*xml, scene, name, error))
         {
             consoleNote = "Scene " + juce::String (scene) + ": " + file.getFileName() + " not imported, " + error;
+            EventLog::get().log (EventLog::Level::warning, "Snapshots", consoleNote);
             repaint();
             return;
         }
@@ -2861,6 +2868,7 @@ void MainComponent::recallScene (int scene)
                 + (info != nullptr && info->name.isNotEmpty() ? " (" + info->name + ")" : juce::String()) + " recalled";
     if (note.isNotEmpty())    consoleNote << ", " << note;
     if (missing.isNotEmpty()) consoleNote << ". " << missing;
+    EventLog::get().log (missing.isNotEmpty() ? EventLog::Level::warning : EventLog::Level::info, "Snapshots", consoleNote);
     midi->snapshotRecalled (scene);
     repaint();
 }

@@ -1,4 +1,5 @@
 #include "ConsoleLink.h"
+#include "EventLog.h"
 #include "SocketUtil.h"
 
 //==============================================================================
@@ -337,11 +338,15 @@ void ConsoleLink::timerCallback()
         {
             connected = true;
             addLog ("Connected");
+            EventLog::get().log (EventLog::Level::info, "Connections", getDisplayName() + " connected");
         }
         else if (line == "#disconnected")
         {
             if (connected)
+            {
                 addLog ("Disconnected, retrying");
+                EventLog::get().log (EventLog::Level::warning, "Connections", getDisplayName() + " lost, retrying");
+            }
             connected = false;
         }
         else if (line.isNotEmpty())
@@ -364,6 +369,9 @@ void ConsoleLink::timerCallback()
         const bool was = connected;
         connected = lastOscReceivedMs != 0
                  && juce::Time::getMillisecondCounter() - lastOscReceivedMs < 15000;
+        if (connected != was)
+            EventLog::get().log (connected ? EventLog::Level::info : EventLog::Level::warning, "Connections",
+                                 getDisplayName() + (connected ? " connected" : " lost, retrying"));
         if (connected && ! was)
             digicoHello();
     }
@@ -377,6 +385,9 @@ void ConsoleLink::timerCallback()
         const bool was = connected;
         connected = lastOscReceivedMs != 0
                  && juce::Time::getMillisecondCounter() - lastOscReceivedMs < 15000;
+        if (connected != was)
+            EventLog::get().log (connected ? EventLog::Level::info : EventLog::Level::warning, "Connections",
+                                 getDisplayName() + (connected ? " connected" : " lost, retrying"));
         if (connected && ! was)
             requestNames();   // the console came back: it may have been renamed meanwhile
     }
