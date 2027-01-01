@@ -2537,7 +2537,7 @@ struct PreviewHooks
                 if (l.text.startsWith ("Console link lost x6, "))
                     ++repeats;
             std::cerr << "EVENTLOG repeats: one line with a count " << repeats << ", total lines " << (int) lines.size()
-                      << " (expect 1, 9)" << std::endl;
+                      << " (expect 1, 7)" << std::endl;
             std::cerr << "EVENTLOG levels " << EventLog::levelWord (lines[1].level) << " " << EventLog::levelWord (lines[2].level)
                       << " " << EventLog::levelWord (lines[3].level) << " (expect Info Warning Problem)" << std::endl;
 
