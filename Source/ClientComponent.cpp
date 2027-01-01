@@ -202,20 +202,20 @@ public:
             headings.push_back ({ col.removeFromTop (24), "RECENT" });
             for (auto* b : recentButtons)
             {
-                b->setBounds (col.removeFromTop (40));
+                b->setBounds (col.removeFromTop (44));
                 col.removeFromTop (6);
             }
         }
 
         col.removeFromTop (14);
         headings.push_back ({ col.removeFromTop (24), "ADDRESS" });
-        auto row = col.removeFromTop (40);
+        auto row = col.removeFromTop (44);
         connectButton.setBounds (row.removeFromRight (120));
         row.removeFromRight (8);
         address.setBounds (row);
 
         col.removeFromTop (28);
-        nativeButton.setBounds (col.removeFromTop (34).removeFromLeft (360));
+        nativeButton.setBounds (col.removeFromTop (44).removeFromLeft (360));
     }
 
 private:
@@ -764,7 +764,7 @@ public:
 
     void resized() override
     {
-        otherButton.setBounds (box_().reduced (24, 20).removeFromBottom (34).removeFromLeft (220));
+        otherButton.setBounds (box_().reduced (24, 20).removeFromBottom (44).removeFromLeft (220));
     }
 
 private:
@@ -1272,7 +1272,7 @@ void ClientComponent::ClientView::resized()
     };
 
     group ({ { &saveButton, w (saveButton) }, { &loadButton, w (loadButton) } });
-    group ({ { &prevSceneButton, 34 }, { nullptr, 168 }, { &nextSceneButton, 34 }, { &storeSceneButton, 64 } }, false, &sceneChip);
+    group ({ { &prevSceneButton, 44 }, { nullptr, 168 }, { &nextSceneButton, 44 }, { &storeSceneButton, 64 } }, false, &sceneChip);
     group ({ { &overviewButton, w (overviewButton) }, { &rackViewButton, w (rackViewButton) }, { &devicesButton, w (devicesButton) },
              { &routingButton, w (routingButton) }, { &scanButton, w (scanButton) }, { &scopeButton, w (scopeButton) } });
     group ({ { &addRackButton, w (addRackButton) }, { &addRacksArrow, 18 }, { &stackRowsButton, w (stackRowsButton) }, { &windowModeButton, w (windowModeButton) } });

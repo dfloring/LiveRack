@@ -117,6 +117,7 @@ public:
             setUsingNativeTitleBar (true);
             setMode (client, host, port, false);
             setResizable (true, true);
+            setResizeLimits (1280, 720, 10000, 10000);   // smaller and the toolbar and strips clip
             centreWithSize (getWidth(), getHeight());
 
             const auto saved = AppSettings::get ("mainWindow");
