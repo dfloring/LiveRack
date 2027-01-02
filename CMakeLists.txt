@@ -34,6 +34,7 @@ target_sources(LiveRack PRIVATE
     Source/Main.cpp
     Source/MainComponent.cpp
     Source/RackEngine.cpp
+    Source/EventLog.cpp
     Source/IsolatedPlugin.cpp
     Source/ServerMode.cpp
     Source/ConsoleLink.cpp

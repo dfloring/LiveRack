@@ -8,6 +8,7 @@ Versions marked *beta* are for testing on the rig; a beta becomes **stable**
 once it has proven itself (Actions > Promote to stable). Services run stable.
 
 ## Unreleased
+- Behind the scenes (nothing to see yet): LiveRack now keeps an event log of each service, a plain text file in its settings folder (`logs`) with plugin crashes and restarts, snapshot recalls, show opened and saved, errors, and console links connecting and dropping. Files older than 90 days are removed automatically. The screen to read it comes next (#5).
 
 ## 0.33.0 (2026-12-30)
 

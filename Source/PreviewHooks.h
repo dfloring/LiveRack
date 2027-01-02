@@ -1123,6 +1123,7 @@ struct PreviewHooks
             Watch::poll (m, false, 0);
         }
         if (open == "bypassfade") bypassFadeTest (m);
+        if (open == "eventlog") eventLogTest (m);
         if (open == "bigblock")
         {
             // A block larger than the rack buffer must not resize (allocate in) it
@@ -2497,6 +2498,87 @@ struct PreviewHooks
     // its main input plus its side chain, so what reached the bus shows in the output)
     // Bypassing a rack must not click (#59): the output moves between "with plugins" and "dry" over a
     // few ms, not in one sample. Steady input, so any big step between two samples is the switch.
+    static void eventLogTest (MainComponent& m)
+    {
+        using L = EventLog::Level;
+        auto tmp = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("liverack-eventlog-" + juce::String (juce::Random::getSystemRandom().nextInt (1000000)));
+        tmp.deleteRecursively();
+        tmp.createDirectory();
+
+        // Old service files: 100 days old goes, 10 days old stays
+        auto oldFile = tmp.getChildFile ("service-2020-01-01-100000.txt");
+        auto recentFile = tmp.getChildFile ("service-2020-02-02-100000.txt");
+        oldFile.replaceWithText ("old\n");
+        recentFile.replaceWithText ("recent\n");
+        oldFile.setLastModificationTime (juce::Time::getCurrentTime() - juce::RelativeTime::days (100));
+        recentFile.setLastModificationTime (juce::Time::getCurrentTime() - juce::RelativeTime::days (10));
+
+        {
+            EventLog log (tmp, 90);
+            std::cerr << "EVENTLOG 90 days: old file kept " << oldFile.exists() << ", recent kept " << recentFile.exists()
+                      << " (expect 0, 1)" << std::endl;
+
+            log.log (L::info, "Show", "first");
+            log.log (L::warning, "Connections", "second");
+            log.log (L::problem, "Plugins", "third");
+            for (int i = 0; i < 6; ++i)
+                log.log (L::warning, "Connections", "Console link lost");
+            log.log (L::info, "Show", "after the repeats");
+            log.flush();
+
+            juce::StringArray texts;
+            for (auto& l : log.getLines())
+                texts.add (l.text);
+            std::cerr << "EVENTLOG order '" << texts.joinIntoString ("|") << "'" << std::endl;
+
+            const auto lines = log.getLines();
+            int repeats = 0;
+            for (auto& l : lines)
+                if (l.text.startsWith ("Console link lost x6, "))
+                    ++repeats;
+            std::cerr << "EVENTLOG repeats: one line with a count " << repeats << ", total lines " << (int) lines.size()
+                      << " (expect 1, 7)" << std::endl;
+            std::cerr << "EVENTLOG levels " << EventLog::levelWord (lines[1].level) << " " << EventLog::levelWord (lines[2].level)
+                      << " " << EventLog::levelWord (lines[3].level) << " (expect Info Warning Problem)" << std::endl;
+
+            const auto onDisk = log.getCurrentFile().loadFileAsString();
+            std::cerr << "EVENTLOG file has 'Problem' line " << (onDisk.contains ("Problem  Plugins      third") ? 1 : 0)
+                      << ", dates " << (onDisk.containsChar ('-') ? 1 : 0) << " (expect 1, 1)" << std::endl;
+
+            const auto firstFile = log.getCurrentFile();
+            log.startNewService();
+            log.log (L::info, "Show", "in the second service");
+            log.flush();
+            std::cerr << "EVENTLOG new service: new file " << (log.getCurrentFile() != firstFile)
+                      << ", old file says ended " << firstFile.loadFileAsString().contains ("Service ended")
+                      << ", list starts over with " << (int) log.getLines().size() << " lines (expect 1, 1, 2)" << std::endl;
+        }
+
+        {
+            // Not being able to write must not stop the log from working
+            auto notAFolder = tmp.getChildFile ("not-a-folder");
+            notAFolder.replaceWithText ("x");
+            EventLog log (notAFolder, 90);
+            log.log (L::info, "Show", "kept in memory");
+            log.flush();
+            bool warned = false, kept = false;
+            for (auto& l : log.getLines())
+            {
+                warned = warned || (l.level == L::problem && l.text.contains ("can't be saved"));
+                kept = kept || l.text == "kept in memory";
+            }
+            std::cerr << "EVENTLOG can't write: problem line " << warned << ", event kept " << kept << " (expect 1, 1)" << std::endl;
+        }
+
+        m.recallScene (99);   // no such snapshot
+        EventLog::get().flush();
+        bool recallLogged = false;
+        for (auto& l : EventLog::get().getLines())
+            recallLogged = recallLogged || (l.category == "Snapshots" && l.level == L::warning && l.text.contains ("Scene 99"));
+        std::cerr << "EVENTLOG app log has the failed recall " << recallLogged << " (expect 1)" << std::endl;
+        tmp.deleteRecursively();
+    }
+
     static void bypassFadeTest (MainComponent& m)
     {
         auto& e = m.engine;
