@@ -280,6 +280,11 @@ struct PreviewHooks
             NameRacksDialog d2 (m.live);
             d2.setNames ("Lead\nMy Snare\nRack");
             d2.fillFromConsole();
+            // Pressed again once the names are already in the box: says so, not "no console names"
+            NameRacksDialog d3 (m.live);
+            d3.setNames ("Kick Drum\nSnare Top\nRack");
+            d3.fillFromConsole();
+            std::cerr << "ADDRACKS from console again: note '" << d3.getStatus() << "' (expect 'Names already match the console.')" << std::endl;
             std::cerr << "ADDRACKS from console typed: '" << d2.getNames().replace ("\n", "|") << "' (expect 'Lead|My Snare|Rack')" << std::endl;
         }
 

@@ -66,12 +66,12 @@ namespace AddRacks
     // typed stays. Nothing is applied until OK. Works on RackEngine-like reads through
     // LiveConnection, so Native and Client behave the same.
     template <typename Source>
-    juce::StringArray fillFromConsole (Source& s, const std::vector<int>& racks, const juce::String& boxText, int& filled, int& kept)
+    juce::StringArray fillFromConsole (Source& s, const std::vector<int>& racks, const juce::String& boxText, int& filled, int& kept, int& already)
     {
         auto lines = juce::StringArray::fromLines (boxText);
         while (lines.size() < (int) racks.size())
             lines.add ({});
-        filled = kept = 0;
+        filled = kept = already = 0;
         for (int i = 0; i < (int) racks.size(); ++i)
         {
             const auto cfg = s.getRackConfig (racks[(size_t) i]);
@@ -80,8 +80,13 @@ namespace AddRacks
             const auto names = s.getConsole (cfg.console).channelNames;
             const auto wanted = juce::isPositiveAndBelow (cfg.consoleChannel - 1, names.size())
                                     ? names[cfg.consoleChannel - 1].trim().substring (0, maxNameLength) : juce::String();
-            if (wanted.isEmpty() || lines[i].trim() == wanted)
+            if (wanted.isEmpty())
                 continue;
+            if (lines[i].trim() == wanted)
+            {
+                ++already;
+                continue;
+            }
             if (lines[i].trim() == cfg.name.trim() && isDefaultName (cfg.name))
             {
                 lines.set (i, wanted);

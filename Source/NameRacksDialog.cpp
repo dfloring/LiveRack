@@ -79,11 +79,12 @@ void NameRacksDialog::refresh()
 
 void NameRacksDialog::fillFromConsole()
 {
-    int filled = 0, kept = 0;
-    const auto lines = AddRacks::fillFromConsole (live, racks, names.getText(), filled, kept);
+    int filled = 0, kept = 0, already = 0;
+    const auto lines = AddRacks::fillFromConsole (live, racks, names.getText(), filled, kept, already);
     names.setText (lines.joinIntoString ("\n"), false);
     refresh();
-    fillNote = filled == 0 && kept == 0 ? "No console names for these racks. Link racks in Routing > Console links."
+    fillNote = filled == 0 && kept == 0 ? (already > 0 ? "Names already match the console."
+                                                                              : "No console names for these racks. Link racks in Routing > Console links.")
                                         : juce::String (filled) + " filled from the console" + (kept > 0 ? ", " + juce::String (kept) + " kept as you named them" : juce::String())
                                           + ". Press OK to apply.";
     refresh();
