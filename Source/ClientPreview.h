@@ -44,6 +44,10 @@ struct ClientPreview
             at (4000, c, [] (ClientComponent&, View& v)
             {
                 auto& l = v.live;
+                // Touch size: the scene buttons and a minimum window size so nothing clips (#21)
+                auto* win = dynamic_cast<juce::ResizableWindow*> (v.getTopLevelComponent());
+                std::cerr << "CLIENT touch: scene button " << v.prevSceneButton.getWidth() << "x" << v.prevSceneButton.getHeight() << " (expect >= 44x44) min window "
+                          << (win != nullptr ? win->getConstrainer()->getMinimumWidth() : 0) << "x" << (win != nullptr ? win->getConstrainer()->getMinimumHeight() : 0) << " (expect >= 1280x720)" << std::endl;
                 std::cerr << "CLIENT connected " << l.isConnected() << " midi " << (v.midi != nullptr) << " key shortcut 0 '" << Shortcuts::describe (v.keyShortcuts[0]) << "'" << std::endl;
 
                 // Assign User Key 1 on the server: select rack 3

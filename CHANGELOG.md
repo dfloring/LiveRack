@@ -10,6 +10,9 @@ once it has proven itself (Actions > Promote to stable). Services run stable.
 ## Unreleased
 - Behind the scenes (nothing to see yet): LiveRack now keeps an event log of each service, a plain text file in its settings folder (`logs`) with plugin crashes and restarts, snapshot recalls, show opened and saved, errors, and console links connecting and dropping. Files older than 90 days are removed automatically. The screen to read it comes next (#5).
 
+Fixed
+- **Touch sizes and window size.** The scene arrows, the Bypass and Safe buttons and plugin slots on a rack, the Client's connect screen buttons and the iPad's "+ Add plugin" are now fingertip size (44 px, or close). Native and Client can no longer be dragged smaller than 1280 x 720, where the toolbar would clip (#21).
+
 ## 0.33.0 (2026-12-30)
 
 New

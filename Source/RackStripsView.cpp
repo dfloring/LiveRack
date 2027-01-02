@@ -181,7 +181,7 @@ public:
 
         cols = (cells + rows - 1) / rows;
     }
-    static constexpr int headerH = 34, badgeH = 28, ioH = 22, slotH = 28, slotGap = 4, footerH = 26, latencyH = 18, meterW = 6;
+    static constexpr int headerH = 34, badgeH = 28, ioH = 22, slotH = 36, slotGap = 4, footerH = 40, latencyH = 18, meterW = 6;
 
     int selectedRack = -1, selectedSlot = -1;
     std::vector<std::array<float, 2>> levels; // per rack: input, output

@@ -810,7 +810,7 @@ void MainComponent::resized()
     };
 
     group ({ { &saveButton, w (saveButton) }, { &loadButton, w (loadButton) } });
-    group ({ { &prevSceneButton, 34 }, { nullptr, 168 }, { &nextSceneButton, 34 }, { &storeSceneButton, 64 } });
+    group ({ { &prevSceneButton, 44 }, { nullptr, 168 }, { &nextSceneButton, 44 }, { &storeSceneButton, 64 } });
     // Views: what the main window shows. Then the rack controls.
     group ({ { &overviewButton, w (overviewButton) }, { &rackViewButton, w (rackViewButton) }, { &devicesButton, w (devicesButton) }, { &routingButton, w (routingButton) },
              { &scanButton, w (scanButton) }, { &scopeButton, w (scopeButton) } });

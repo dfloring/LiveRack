@@ -289,7 +289,7 @@ def scenarios():
           expect=[r"WEB live socket open: True strips: 7", r"WEB bypass via live: True button: BYPASSED",
                   r"WEB tap survives an early state without a view: True", r"WEB sheet still open after the grace period: True",
                   r"WEB view over live: DemoCompressor params 3 plugin window shown: gui show",
-                  r"WEB edit: add-plugin buttons 7 drivers in state 1", r"WEB theme matches Theme.h: True", r"WEB errors: \[\]"]),
+                  r"WEB edit: add-plugin buttons 7 drivers in state 1", r"WEB theme matches Theme.h: True", r"WEB buttons under 44px: \[\] \(expect \[\]\)", r"WEB errors: \[\]"]),
 
         # ---- LiveRack Client against a server process
         S("client-basic", "Client: connect, plugin picture and input, edits, every screen, pop-out, server lost and back",
@@ -316,7 +316,8 @@ def scenarios():
           server={"open": "none", "env": {"LIVERACK_PREVIEW_GENERIC": "1", "LIVERACK_PREVIEW_PRINTCLIENTS": "1"}},
           client={"test": "controls", "args": ["--client", "127.0.0.1:8090"]},
           duration=15,
-          expect=[r"CLIENT connected 1 midi 1 key shortcut 0 'F1'",
+          expect=[r"CLIENT touch: scene button 44x\d+ \(expect >= 44x44\) min window 1280x720",
+                  r"CLIENT connected 1 midi 1 key shortcut 0 'F1'",
                   r"CLIENT learned 1 'Note C3 ch 1 \(Test pad\)' -> 'Bypass Kick' rack1 bypassed before 0",
                   r"CLIENT rack1 bypassed after the note 1 key0 label 'Select Snare' apps 1 apps button 1",
                   r"CLIENT after F1 selected 2 \(expect 2\)",
