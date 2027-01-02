@@ -126,3 +126,15 @@ SHA-256. **Why:** `steinberg.net/asiosdk` always serves the newest SDK, and 2.3.
 what the last green builds used. **Cost:** move the pin by hand when we upgrade JUCE.
 The old fallback to a git mirror is gone, because a silent fallback to unknown code is
 worse than a red build.
+
+## Event log view: defaults until the owner answers the open questions (#5)
+Head of Design's four open questions are still with the owner, so the Log view uses
+the recommendations, each in one place so it is easy to change. **New service:** only
+when the engineer presses "Start new service" (after a confirm, `LogPanel::askNewService`);
+nothing starts one automatically (to start one when the server starts, call
+`EventLog::startNewService()` once at startup). **Banner:** not built yet (step 4).
+**Deleting logs:** no screen deletes anything; only the 90-day clean-up in `EventLog`
+does. **Restart that worked:** logged as a Warning, not a Problem (`MainComponent`,
+`IsolatedPlugin::onEvent`), because the plugin came back but may have caused a gap.
+**Export:** the Client asks the server for the text (`get eventLogText`) and saves it on
+the Client computer; an older service's lines come by `get eventLogLines`.

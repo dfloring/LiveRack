@@ -63,6 +63,7 @@ target_sources(LiveRack PRIVATE
     Source/SnapshotsPanel.cpp
     Source/ServerCheck.cpp
     Source/DevicesPanel.cpp
+    Source/LogPanel.cpp
     Source/Shortcuts.cpp
     Source/WebRemote.cpp
     Source/SocketUtil.cpp

@@ -48,6 +48,12 @@ public:
     void addConsole() override;
     void removeConsole (int) override;
     void learnConsoleTrigger (int) override;
+    LiveEventLog getEventLog (const juce::String&) override;
+    int getEventLogChangeCount() override;
+    void watchEventLog (bool) override;
+    std::vector<EventLog::ServiceInfo> getEventLogServices() override;
+    void startNewService() override;
+    void exportEventLog (const juce::String&, std::function<void (const juce::String&)>) override;
     LiveRemoteSettings getOscSettings() override;
     LiveRemoteSettings getWebSettings() override;
     void setOscSettings (bool, int, const juce::String&, const juce::String&) override;
@@ -170,6 +176,8 @@ private:
     juce::StringArray outgoing;
     std::atomic<int> watched { std::numeric_limits<int>::min() };   // the snapshot whose details we asked for
     std::atomic<int> watchedLog { -1 };                              // the console whose log we asked for
+    std::atomic<bool> watchedEventLog { false };
+    std::map<juce::String, LiveEventLog> oldEventLogs;               // older services, asked for when opened
     juce::uint32 activityFromAge (const juce::var& ageMs) const;
     LiveRemoteSettings remoteFrom (const juce::var&, const juce::var& ageMs) const;
 

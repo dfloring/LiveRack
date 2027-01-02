@@ -12,6 +12,7 @@
 #include "PluginLibrary.h"
 #include "PluginPicker.h"
 #include "DevicesPanel.h"
+#include "LogPanel.h"
 #include "DriverSettingsPanel.h"
 #include "ConsoleLinkPanel.h"
 #include "RoutingScreen.h"
@@ -329,7 +330,7 @@ public:
     const juce::String displayName;
 
 private:
-    enum class View { channels, rack, devices, routing, plugins, snapshots };
+    enum class View { channels, rack, devices, routing, plugins, snapshots, log };
 
     void changeListenerCallback (juce::ChangeBroadcaster*) override;
     void timerCallback() override;
@@ -431,6 +432,7 @@ private:
                       routingButton   { "Routing", "routing", "Patch rack inputs and outputs" },
                       scanButton      { "Plugins", "plugins", "The server's plugins and scanning" },
                       scopeButton     { "Snapshots", "snapshots", "Snapshots: recall, store and what each one recalls" },
+                      logButton       { "Log", "log", "What happened during the service: problems, warnings and events (on the server)" },
                       addRackButton   { "Add Rack", "addrack", "Add a rack" },
                       stackRowsButton { "Stack Rows", "stack", "Stack racks in rows to fit the window" },
                       windowModeButton { "Rack Window", "windows", "Rack window: the plugin panel in its own window" },
@@ -457,6 +459,7 @@ private:
     DevicesPanel* devicesPanel = nullptr;
     RoutingScreen* routingScreen = nullptr;
     SnapshotsPanel* snapshotsPanel = nullptr;
+    LogPanel* logPanel = nullptr;
 
     class PickerOverlay;
     std::unique_ptr<PickerOverlay> pickerOverlay;
@@ -829,7 +832,7 @@ ClientComponent::ClientView::ClientView (ClientComponent& o, const juce::String&
     for (juce::Button* b : { (juce::Button*) &saveButton, (juce::Button*) &loadButton, (juce::Button*) &prevSceneButton,
                              (juce::Button*) &nextSceneButton, (juce::Button*) &storeSceneButton, (juce::Button*) &overviewButton,
                              (juce::Button*) &rackViewButton, (juce::Button*) &devicesButton, (juce::Button*) &routingButton,
-                             (juce::Button*) &scanButton, (juce::Button*) &scopeButton, (juce::Button*) &addRackButton,
+                             (juce::Button*) &scanButton, (juce::Button*) &scopeButton, (juce::Button*) &logButton, (juce::Button*) &addRackButton,
                              (juce::Button*) &stackRowsButton, (juce::Button*) &tapButton, (juce::Button*) &windowModeButton,
                              (juce::Button*) &addRacksArrow })
         addAndMakeVisible (b);
@@ -866,6 +869,7 @@ ClientComponent::ClientView::ClientView (ClientComponent& o, const juce::String&
     routingButton.setLabel ("Routing");
     scanButton.setLabel ("Plugins");
     scopeButton.setLabel ("Snapshots");
+    logButton.setLabel ("Log");
     addRackButton.setLabel ("Add Rack");
     stackRowsButton.setLabel ("Stack Rows");
 
@@ -885,6 +889,7 @@ ClientComponent::ClientView::ClientView (ClientComponent& o, const juce::String&
     routingButton.onClick   = [this] { setView (view == View::routing ? lastRackView : View::routing); };
     scanButton.onClick      = [this] { setView (view == View::plugins ? lastRackView : View::plugins); };
     scopeButton.onClick     = [this] { setView (view == View::snapshots ? lastRackView : View::snapshots); };
+    logButton.onClick       = [this] { setView (view == View::log ? lastRackView : View::log); };
     addRackButton.onClick   = [this] { selectNewRack = nameNewRack = true; send (makeCmd ("addRack")); };
     addRacksArrow.setTooltip ("Add several racks...");
     addRacksArrow.onClick   = [this] { showAddRacksDialog(); };
@@ -1243,11 +1248,11 @@ void ClientComponent::ClientView::resized()
     toolbarGroups.clear();
 
     Theme::IconButton* labelled[] = { &saveButton, &loadButton, &overviewButton, &rackViewButton, &devicesButton, &routingButton,
-                                      &scanButton, &scopeButton, &addRackButton, &stackRowsButton, &windowModeButton, &appsButton };
+                                      &scanButton, &scopeButton, &logButton, &addRackButton, &stackRowsButton, &windowModeButton, &appsButton };
     int labelledWidth = 0;
     for (auto* b : labelled)
         labelledWidth += b->getLabelledWidth() - 40;
-    const bool showLabels = bar.getWidth() >= 1040 + labelledWidth;
+    const bool showLabels = bar.getWidth() >= 1084 + labelledWidth;
     for (auto* b : labelled)
         b->setShowsLabel (showLabels);
     auto w = [showLabels] (Theme::IconButton& b) { return showLabels ? b.getLabelledWidth() : 40; };
@@ -1274,7 +1279,7 @@ void ClientComponent::ClientView::resized()
     group ({ { &saveButton, w (saveButton) }, { &loadButton, w (loadButton) } });
     group ({ { &prevSceneButton, 34 }, { nullptr, 168 }, { &nextSceneButton, 34 }, { &storeSceneButton, 64 } }, false, &sceneChip);
     group ({ { &overviewButton, w (overviewButton) }, { &rackViewButton, w (rackViewButton) }, { &devicesButton, w (devicesButton) },
-             { &routingButton, w (routingButton) }, { &scanButton, w (scanButton) }, { &scopeButton, w (scopeButton) } });
+             { &routingButton, w (routingButton) }, { &scanButton, w (scanButton) }, { &scopeButton, w (scopeButton) }, { &logButton, w (logButton) } });
     group ({ { &addRackButton, w (addRackButton) }, { &addRacksArrow, 18 }, { &stackRowsButton, w (stackRowsButton) }, { &windowModeButton, w (windowModeButton) } });
     group ({ { nullptr, 84 }, { &tapButton, 60 } }, true, &bpmArea);
     appsButton.setVisible (state()["apps"].size() > 0);
@@ -1453,6 +1458,7 @@ void ClientComponent::ClientView::setView (View v)
         devicesPanel = nullptr;
         routingScreen = nullptr;
         snapshotsPanel = nullptr;
+        logPanel = nullptr;
         juce::Component::SafePointer<ClientView> safe (this);
 
         if (v == View::devices)
@@ -1570,6 +1576,11 @@ void ClientComponent::ClientView::setView (View v)
             snapshotsPanel = new SnapshotsPanel (std::move (h));
             tool.reset (snapshotsPanel);
         }
+        else if (v == View::log)
+        {
+            logPanel = new LogPanel (live);
+            tool.reset (logPanel);
+        }
 
         if (tool != nullptr)
             addAndMakeVisible (*tool);
@@ -1606,6 +1617,7 @@ void ClientComponent::ClientView::updateViewButtons()
     routingButton.setToggleState (view == View::routing, juce::dontSendNotification);
     scanButton.setToggleState (view == View::plugins, juce::dontSendNotification);
     scopeButton.setToggleState (view == View::snapshots, juce::dontSendNotification);
+    logButton.setToggleState (view == View::log, juce::dontSendNotification);
 }
 
 //==============================================================================

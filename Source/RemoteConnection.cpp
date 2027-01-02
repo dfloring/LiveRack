@@ -172,6 +172,7 @@ void RemoteConnection::received (const juce::String& text)
                 return;
             serverName = name;
             serverVersion = version;
+            oldEventLogs.clear();   // a reply lost with the last link would leave one waiting for ever
             everConnected = true;
             sendChangeMessage();
         });
@@ -203,6 +204,8 @@ void RemoteConnection::sendQuery()
         q << "&snapshot=" << n;
     if (const int c = watchedLog.load(); c >= 0)
         q << "&consoleLog=" << c;
+    if (watchedEventLog.load())
+        q << "&eventLog=1";
 
     const juce::ScopedLock sl (queueLock);
     outgoing.add ("{\"t\":\"query\",\"q\":\"" + q + "\"}");
@@ -785,6 +788,87 @@ void RemoteConnection::watchConsoleLog (int i)
 {
     if (watchedLog.exchange (i) != i)
         sendQuery();
+}
+
+//==============================================================================
+// The event log
+static EventLog::Line eventLineFrom (const juce::var& v)
+{
+    EventLog::Line l;
+    l.time = juce::Time ((juce::int64) (double) at (v, 0));
+    const int level = (int) at (v, 1);
+    l.level = level >= 2 ? EventLog::Level::problem : level == 1 ? EventLog::Level::warning : EventLog::Level::info;
+    l.category = at (v, 2).toString();
+    l.text = at (v, 3).toString();
+    return l;
+}
+
+static std::vector<EventLog::Line> eventLinesFrom (const juce::var& array)
+{
+    std::vector<EventLog::Line> lines;
+    if (auto* a = array.getArray())
+        for (auto& v : *a)
+            lines.push_back (eventLineFrom (v));
+    return lines;
+}
+
+LiveEventLog RemoteConnection::getEventLog (const juce::String& id)
+{
+    const auto log = state["eventLog"];
+    LiveEventLog result;
+
+    if (id.isEmpty() || id == log["id"].toString())
+    {
+        result.loaded = log.isObject();
+        result.lines = eventLinesFrom (log["lines"]);
+        return result;
+    }
+
+    const auto found = oldEventLogs.find (id);
+    if (found != oldEventLogs.end())
+        return found->second;
+
+    // Not here yet: ask once, the reply makes a change message
+    oldEventLogs[id] = {};
+    auto* extra = new juce::DynamicObject();
+    extra->setProperty ("service", id);
+    request ("eventLogLines", juce::var (extra), [this, flag = alive, id] (const juce::var& data)
+    {
+        if (! flag->load())
+            return;
+        oldEventLogs[id] = { true, eventLinesFrom (data["eventLogLines"]["lines"]) };
+        sendChangeMessage();
+    });
+    return {};
+}
+
+int RemoteConnection::getEventLogChangeCount()   { return (int) state["eventLog"]["count"]; }
+
+void RemoteConnection::watchEventLog (bool on)
+{
+    if (watchedEventLog.exchange (on) != on)
+        sendQuery();
+}
+
+std::vector<EventLog::ServiceInfo> RemoteConnection::getEventLogServices()
+{
+    std::vector<EventLog::ServiceInfo> list;
+    if (auto* a = state["eventLog"]["services"].getArray())
+        for (auto& v : *a)
+            list.push_back ({ at (v, 0).toString(), juce::Time ((juce::int64) (double) at (v, 1)), (int) at (v, 2), (int) at (v, 3), (bool) at (v, 4) });
+    return list;
+}
+
+void RemoteConnection::startNewService()   { sendCommand (make ("eventLogNewService", {})); }
+
+void RemoteConnection::exportEventLog (const juce::String& id, std::function<void (const juce::String&)> done)
+{
+    auto* extra = new juce::DynamicObject();
+    extra->setProperty ("service", id);
+    request ("eventLogText", juce::var (extra), [done = std::move (done)] (const juce::var& data)
+    {
+        done (data["eventLogText"]["text"].toString());
+    });
 }
 
 void RemoteConnection::setConsoleSettings (int i, const ConsoleLink::Settings& s)

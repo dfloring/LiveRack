@@ -2,6 +2,7 @@
 #include "RackEngine.h"
 #include "MidiControl.h"
 #include "ConsoleLink.h"
+#include "EventLog.h"
 
 class OscRemote;
 class WebRemote;
@@ -118,6 +119,13 @@ struct LiveScanStatus
     juce::String current;                // the plugin being scanned
     juce::String message;                // the result of the last scan
     int finished = 0;                    // scans finished so far: a change means a new plugin list
+};
+
+// One service's event log, as the Log view shows it
+struct LiveEventLog
+{
+    bool loaded = false;                // false while a server hasn't sent it yet
+    std::vector<EventLog::Line> lines;  // oldest first
 };
 
 class LiveConnection : public juce::ChangeBroadcaster
@@ -250,6 +258,15 @@ public:
     virtual void addConsole() = 0;
     virtual void removeConsole (int console) = 0;
     virtual void learnConsoleTrigger (int console) = 0;           // X32: use the next recall's address
+
+    // The event log: what happened during a service. An empty service id is the current one.
+    virtual LiveEventLog getEventLog (const juce::String& serviceId) = 0;
+    virtual int getEventLogChangeCount() = 0;                     // goes up when the current service's log changes
+    virtual void watchEventLog (bool) = 0;                        // a server sends it while watched
+    virtual std::vector<EventLog::ServiceInfo> getEventLogServices() = 0;   // newest first
+    virtual void startNewService() = 0;
+    // The service's text for saving or copying. A server answers later; nothing comes back if the link drops.
+    virtual void exportEventLog (const juce::String& serviceId, std::function<void (const juce::String& text)> done) = 0;
 
     // Remotes and server settings
     virtual LiveRemoteSettings getOscSettings() = 0;
@@ -399,6 +416,12 @@ public:
     void addConsole() override;
     void removeConsole (int) override;
     void learnConsoleTrigger (int) override;
+    LiveEventLog getEventLog (const juce::String& id) override          { return { true, EventLog::get().getLines (id) }; }
+    int getEventLogChangeCount() override                                { return EventLog::get().getChangeCount(); }
+    void watchEventLog (bool) override {}
+    std::vector<EventLog::ServiceInfo> getEventLogServices() override    { return EventLog::get().listServices(); }
+    void startNewService() override                                      { EventLog::get().startNewService(); }
+    void exportEventLog (const juce::String& id, std::function<void (const juce::String&)> done) override { done (EventLog::get().getText (id)); }
     LiveRemoteSettings getOscSettings() override;
     LiveRemoteSettings getWebSettings() override;
     void setOscSettings (bool, int, const juce::String&, const juce::String&) override;

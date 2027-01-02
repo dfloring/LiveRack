@@ -18,6 +18,7 @@
 class RoutingScreen;
 class SnapshotsPanel;
 class DevicesPanel;
+class LogPanel;
 
 class MainComponent : public juce::Component,
                       public juce::DragAndDropContainer,
@@ -97,6 +98,7 @@ private:
 
     // Windows and files
     void showDevices();
+    void showLog();
     void showDriverSettings (int driver);
     void showRouting (int rack = -1);
     void showScope();
@@ -206,6 +208,7 @@ private:
                       routingButton   { "Routing", "routing", "Patch rack inputs and outputs" },
                       scanButton      { "Plugins", "plugins", "Plugin library and scanning" },
                       scopeButton     { "Snapshots", "snapshots", "Snapshots: recall, store and what each one recalls" },
+                      logButton       { "Log", "log", "What happened during the service: problems, warnings and events" },
                       addRackButton   { "Add Rack", "addrack", "Add a rack" },
                       overviewButton  { "Channels", "overview", "All the racks (double-click a plugin to open it in Rack)" },
                       rackViewButton  { "Rack", "rack", "The selected rack's plugins in the whole window (Esc goes back to Channels)" },
@@ -245,7 +248,7 @@ private:
     std::vector<std::unique_ptr<InspectorWindow>> inspectorWindows;
 
     class ToolWindow;
-    std::unique_ptr<ToolWindow> devicesWindow, routingWindow, scopeWindow, shortcutsWindow, pluginsWindow;
+    std::unique_ptr<ToolWindow> devicesWindow, routingWindow, scopeWindow, shortcutsWindow, pluginsWindow, logWindow;
     std::vector<ToolWindow*> tools; // shown in the main window; the last is in front
     void attachTool (ToolWindow*);
     void detachTool (ToolWindow*);

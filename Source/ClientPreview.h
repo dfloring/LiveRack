@@ -151,6 +151,69 @@ struct ClientPreview
             return;
         }
 
+        if (test == "eventlog")
+        {
+            // The Log view over the network: the server's lines, a new service, an older one, export, and the link lost
+            static juce::String oldId;
+            static int servicesBefore = 0;
+            at (5000, c, [] (ClientComponent&, View& v)
+            {
+                v.setView (View::View::log);
+                std::cerr << "CLIENT log view " << (v.logPanel != nullptr) << std::endl;
+            });
+            at (7000, c, [] (ClientComponent&, View& v)
+            {
+                auto& l = v.live;
+                const auto log = l.getEventLog ({});
+                servicesBefore = (int) l.getEventLogServices().size();
+                std::cerr << "CLIENT log loaded " << log.loaded << " lines " << (log.lines.size() >= 1) << " first '" << (log.lines.empty() ? juce::String() : log.lines[0].text)
+                          << "' services " << (servicesBefore >= 1) << " panel rows " << (v.logPanel != nullptr && v.logPanel->shown.size() >= 1)
+                          << " state '" << (v.logPanel != nullptr ? v.logPanel->stateText() : juce::String ("-")) << "' (expect 1, 1, 'Service started', 1, 1, '')" << std::endl;
+                l.startNewService();
+            });
+            at (9000, c, [] (ClientComponent&, View& v)
+            {
+                auto& l = v.live;
+                const auto list = l.getEventLogServices();
+                for (auto& s : list)
+                    if (! s.current && oldId.isEmpty())
+                        oldId = s.id;
+                std::cerr << "CLIENT new service: services " << (int) list.size() - servicesBefore << " more, newest is current " << (! list.empty() && list[0].current)
+                          << ", lines in it " << (l.getEventLog ({}).lines.size() >= 1) << " (expect 1 more, 1, 1)" << std::endl;
+                v.logPanel->showService (oldId);   // asks the server for it
+            });
+            at (11000, c, [] (ClientComponent&, View& v)
+            {
+                auto& l = v.live;
+                const auto old = l.getEventLog (oldId);
+                bool ended = false;
+                for (auto& line : old.lines)
+                    ended = ended || line.text == "Service ended";
+                std::cerr << "CLIENT old service: loaded " << old.loaded << " says ended " << ended << " panel strip '" << v.logPanel->stripText()
+                          << "' (expect 1, 1, 'Viewing ... service, not live')" << std::endl;
+                l.exportEventLog (oldId, [] (const juce::String& text)
+                {
+                    std::cerr << "CLIENT export: text has the end line " << text.contains ("Service ended") << " and dates " << text.containsChar ('-') << " (expect 1, 1)" << std::endl;
+                });
+            });
+            at (13500, c, [] (ClientComponent&, View& v)
+            {
+                v.logPanel->showService ({});
+            });
+            // The script stops the server at 14.5 s and starts it again at 19 s
+            at (17000, c, [] (ClientComponent&, View& v)
+            {
+                std::cerr << "CLIENT server gone: connected " << v.live.isConnected() << " strip '" << v.logPanel->stripText()
+                          << "' rows kept " << (v.logPanel->shown.size() >= 1) << " (expect 0, 'Not connected to the server', 1)" << std::endl;
+            });
+            at (28500, c, [] (ClientComponent&, View& v)
+            {
+                std::cerr << "CLIENT server back: connected " << v.live.isConnected() << " strip '" << v.logPanel->stripText()
+                          << "' rows " << (v.logPanel->shown.size() >= 1) << " (expect 1, '', 1)" << std::endl;
+            });
+            return;
+        }
+
         if (test == "clickserver")
         {
             // As a person would: wait for the server to show up, click it
