@@ -2632,11 +2632,11 @@ struct PreviewHooks
         LogPanel panel (m.live);
         panel.setSize (900, 400);
         say ("panel: rows " + juce::String ((int) panel.shown.size()) + ", state '" + panel.stateText() + "', strip '" + panel.stripText() + "' (expect 4, '', '')");
-        panel.problemsButton.triggerClick();
+        panel.problemsButton.onClick();
         const auto problemRows = panel.shown.size();
-        panel.warningsButton.triggerClick();
+        panel.warningsButton.onClick();
         const auto warningRows = panel.shown.size();
-        panel.allButton.triggerClick();
+        panel.allButton.onClick();
         say ("filters: problems " + juce::String ((int) problemRows) + ", warnings and problems " + juce::String ((int) warningRows)
              + ", all " + juce::String ((int) panel.shown.size()) + " (expect 1, 2, 4)");
 
@@ -2655,7 +2655,7 @@ struct PreviewHooks
         panel.update (false);
         say ("new line while scrolled up: rows " + juce::String ((int) panel.shown.size()) + " at the latest " + juce::String ((int) panel.isAtBottom())
              + " jump shown " + juce::String ((int) panel.jumpButton.isVisible()) + " (expect 65, 0, 1)");
-        panel.jumpButton.triggerClick();
+        panel.jumpButton.onClick();
         say ("jump to latest: at the latest " + juce::String ((int) panel.isAtBottom()) + " jump shown " + juce::String ((int) panel.jumpButton.isVisible()) + " (expect 1, 0)");
 
         // An older service: opened, marked as not live, and back
@@ -2673,7 +2673,7 @@ struct PreviewHooks
         say ("old service: loaded " + juce::String ((int) panel.loaded) + " has the problem line " + juce::String ((int) hasProblemLine)
              + " strip '" + panel.stripText() + "' back button " + juce::String ((int) panel.currentButton.isVisible())
              + " (expect 1, 1, 'Viewing ... service, not live', 1)");
-        panel.currentButton.triggerClick();
+        panel.currentButton.onClick();
         say ("back to current: strip '" + panel.stripText() + "' back button " + juce::String ((int) panel.currentButton.isVisible())
              + " rows " + juce::String ((int) panel.shown.size()) + " (expect '', 0, 1)");
 
