@@ -84,6 +84,7 @@ namespace Theme
         else if (name == "overview") { for (float x : { 1.5f, 7.0f, 12.5f }) p.addRoundedRectangle (x, 2.0f, 4.0f, 14.0f, 1.0f); }
         else if (name == "rack")    { p.addRoundedRectangle (1.5f, 2.0f, 15.0f, 14.0f, 1.5f); svg ("M1.5 6h15M4.5 9.5h9M4.5 12.5h6"); }
         else if (name == "apps")    { p.addRoundedRectangle (1.5f, 2.5f, 15.0f, 13.0f, 2.0f); svg ("M1.5 6h15M4 4.2h0.5M6.5 4.2h0.5"); }
+        else if (name == "log")     { p.addRoundedRectangle (2.5f, 1.5f, 13.0f, 15.0f, 2.0f); svg ("M5.5 6h7M5.5 9h7M5.5 12h4"); }
         else if (name == "stack")   { p.addRoundedRectangle (2.0f, 2.0f, 14.0f, 6.0f, 1.5f); p.addRoundedRectangle (2.0f, 10.0f, 14.0f, 6.0f, 1.5f); }
         return p;
     }

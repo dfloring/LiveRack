@@ -1,4 +1,5 @@
 #include "WebRemote.h"
+#include "EventLog.h"
 #include "SocketUtil.h"
 #include "RackEngine.h"
 #include "PluginViewCapture.h"
@@ -697,6 +698,8 @@ void WebRemote::runLive (juce::StreamingSocket& socket, const juce::String& firs
                 const juce::String q = what == "library" ? "lib=1" : what == "shows" ? "shows=1" : what == "devices" ? "devices=1"
                                      : what == "plugins" ? "plugins=1" : what == "descriptions" ? "descriptions=1"
                                      : what == "snapshot" ? "snapshot=" + juce::String ((int) event["number"])
+                                     : (what == "eventLogLines" || what == "eventLogText") && EventLog::isServiceId (event["service"].toString())
+                                         ? what + "=" + event["service"].toString()
                                      : what == "params" ? "view=" + event["view"].toString() : "";
                 const auto json = onMessageThread ([this, q] { return buildState != nullptr ? buildState (q) : juce::String ("{}"); });
                 alive = reply (event["id"], what, json);

@@ -7,6 +7,7 @@
 #include "RemoteConnection.h"
 #include "DriverSettingsPanel.h"
 #include "DevicesPanel.h"
+#include "LogPanel.h"
 #include "PluginsPanel.h"
 #include "ConsoleLinkPanel.h"
 #include "RoutingMatrix.h"
@@ -1124,6 +1125,7 @@ struct PreviewHooks
         }
         if (open == "bypassfade") bypassFadeTest (m);
         if (open == "eventlog") eventLogTest (m);
+        if (open == "eventlogview") eventLogViewTest (m);
         if (open == "bigblock")
         {
             // A block larger than the rack buffer must not resize (allocate in) it
@@ -2494,10 +2496,7 @@ struct PreviewHooks
         say ("MIDI devices added: " + juce::String ((int) m.midi->getDevices().size()) + " (expect 0 to start)");
     }
 
-    // A plugin's side chain input is fed from a driver input channel (SidechainProbe outputs
-    // its main input plus its side chain, so what reached the bus shows in the output)
-    // Bypassing a rack must not click (#59): the output moves between "with plugins" and "dry" over a
-    // few ms, not in one sample. Steady input, so any big step between two samples is the switch.
+    // The event log (#5): the file, the list, and what the Log view and the connection read from it
     static void eventLogTest (MainComponent& m)
     {
         using L = EventLog::Level;
@@ -2579,6 +2578,114 @@ struct PreviewHooks
         tmp.deleteRecursively();
     }
 
+    // The Log view (#5): a service's lines and list, the connection, and the panel's filters, follow and states
+    static void eventLogViewTest (MainComponent& m)
+    {
+        using L = EventLog::Level;
+        auto say = [] (const juce::String& t) { std::cerr << "EVENTLOGVIEW " << t << std::endl; };
+        auto tmp = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("liverack-eventlogview-" + juce::String (juce::Random::getSystemRandom().nextInt (1000000)));
+        tmp.deleteRecursively();
+        tmp.createDirectory();
+
+        {
+            EventLog log (tmp, 90);
+            log.log (L::info, "Show", "a");
+            log.log (L::problem, "Plugins", "boom");
+            log.flush();
+            const auto firstId = log.getCurrentId();
+            log.startNewService();
+            log.log (L::warning, "Connections", "lost");
+            log.flush();
+
+            const auto services = log.listServices();
+            say ("services " + juce::String ((int) services.size()) + ", newest is current " + juce::String ((int) services[0].current)
+                 + ", older has " + juce::String (services[1].events) + " events " + juce::String (services[1].problems) + " problems, now has "
+                 + juce::String (services[0].events) + " (expect 2, 1, 4 1, 2)");
+
+            const auto old = log.getLines (firstId);
+            say ("older service lines " + juce::String ((int) old.size()) + " third '" + old[2].text + "' " + EventLog::levelWord (old[2].level)
+                 + " " + old[2].category + ", text says ended " + juce::String ((int) log.getText (firstId).contains ("Service ended"))
+                 + " (expect 4, 'boom' Problem Plugins, 1)");
+            say ("ids: good " + juce::String ((int) EventLog::isServiceId (firstId)) + " path " + juce::String ((int) EventLog::isServiceId ("../service-1"))
+                 + " text of a path '" + log.getText ("../../etc/passwd") + "' (expect 1, 0, '')");
+
+            EventLog::Line parsed;
+            const bool ok = EventLog::parseLine (EventLog::format (old[2]), parsed);
+            say ("a line read back from the file: ok " + juce::String ((int) ok) + " '" + parsed.text + "' " + EventLog::levelWord (parsed.level)
+                 + " " + parsed.category + " same time " + juce::String ((int) (parsed.time.toMilliseconds() / 1000 == old[2].time.toMilliseconds() / 1000))
+                 + " (expect ok 1, 'boom' Problem Plugins same 1)");
+        }
+        tmp.deleteRecursively();
+
+        // Through the connection, and the panel on it
+        auto& app = EventLog::get();
+        app.startNewService();
+        app.flush();
+        const int before = m.live.getEventLogChangeCount();
+        app.log (L::info, "Show", "panel info");
+        app.log (L::warning, "Connections", "panel warning");
+        app.log (L::problem, "Plugins", "panel problem");
+        app.flush();
+        say ("connection: change count went up " + juce::String ((int) (m.live.getEventLogChangeCount() > before)) + ", current lines "
+             + juce::String ((int) m.live.getEventLog ({}).lines.size()) + " loaded " + juce::String ((int) m.live.getEventLog ({}).loaded) + " (expect 1, 4, 1)");
+
+        LogPanel panel (m.live);
+        panel.setSize (900, 400);
+        say ("panel: rows " + juce::String ((int) panel.shown.size()) + ", state '" + panel.stateText() + "', strip '" + panel.stripText() + "' (expect 4, '', '')");
+        panel.problemsButton.onClick();
+        const auto problemRows = panel.shown.size();
+        panel.warningsButton.onClick();
+        const auto warningRows = panel.shown.size();
+        panel.allButton.onClick();
+        say ("filters: problems " + juce::String ((int) problemRows) + ", warnings and problems " + juce::String ((int) warningRows)
+             + ", all " + juce::String ((int) panel.shown.size()) + " (expect 1, 2, 4)");
+
+        // Follows new lines; scrolled up it stays put and offers Jump to latest
+        for (int i = 0; i < 60; ++i)
+            app.log (L::info, "Show", "filler " + juce::String (i));
+        app.flush();
+        panel.update (false);
+        say ("follow: rows " + juce::String ((int) panel.shown.size()) + " at the latest " + juce::String ((int) panel.isAtBottom())
+             + " jump shown " + juce::String ((int) panel.jumpButton.isVisible()) + " (expect 64, 1, 0)");
+        panel.list.scrollToEnsureRowIsOnscreen (0);
+        panel.update (false);
+        say ("scrolled up: at the latest " + juce::String ((int) panel.isAtBottom()) + " jump shown " + juce::String ((int) panel.jumpButton.isVisible()) + " (expect 0, 1)");
+        app.log (L::info, "Show", "one more");
+        app.flush();
+        panel.update (false);
+        say ("new line while scrolled up: rows " + juce::String ((int) panel.shown.size()) + " at the latest " + juce::String ((int) panel.isAtBottom())
+             + " jump shown " + juce::String ((int) panel.jumpButton.isVisible()) + " (expect 65, 0, 1)");
+        panel.jumpButton.onClick();
+        say ("jump to latest: at the latest " + juce::String ((int) panel.isAtBottom()) + " jump shown " + juce::String ((int) panel.jumpButton.isVisible()) + " (expect 1, 0)");
+
+        // An older service: opened, marked as not live, and back
+        app.startNewService();
+        app.flush();
+        panel.update (false);
+        juce::String oldId;
+        for (auto& s : panel.services)
+            if (! s.current && oldId.isEmpty())
+                oldId = s.id;
+        panel.showService (oldId);
+        bool hasProblemLine = false;
+        for (auto& l : panel.lines)
+            hasProblemLine = hasProblemLine || (l.level == L::problem && l.text == "panel problem");
+        say ("old service: loaded " + juce::String ((int) panel.loaded) + " has the problem line " + juce::String ((int) hasProblemLine)
+             + " strip '" + panel.stripText() + "' back button " + juce::String ((int) panel.currentButton.isVisible())
+             + " (expect 1, 1, 'Viewing ... service, not live', 1)");
+        panel.currentButton.onClick();
+        say ("back to current: strip '" + panel.stripText() + "' back button " + juce::String ((int) panel.currentButton.isVisible())
+             + " rows " + juce::String ((int) panel.shown.size()) + " (expect '', 0, 1)");
+
+        bool answered = false;
+        juce::String exported;
+        m.live.exportEventLog (oldId, [&] (const juce::String& text) { answered = true; exported = text; });
+        say ("export: answered " + juce::String ((int) answered) + " has the problem line " + juce::String ((int) exported.contains ("Problem  Plugins      panel problem"))
+             + " dates " + juce::String ((int) exported.containsChar ('-')) + " (expect 1, 1, 1)");
+    }
+
+    // Bypassing a rack must not click (#59): the output moves between "with plugins" and "dry" over a
+    // few ms, not in one sample. Steady input, so any big step between two samples is the switch.
     static void bypassFadeTest (MainComponent& m)
     {
         auto& e = m.engine;
@@ -2639,6 +2746,8 @@ struct PreviewHooks
         }
     }
 
+    // A plugin's side chain input is fed from a driver input channel (SidechainProbe outputs
+    // its main input plus its side chain, so what reached the bus shows in the output)
     static void sidechainTest (MainComponent& m)
     {
         auto& e = m.engine;

@@ -95,6 +95,151 @@ juce::File EventLog::getCurrentFile() const
     return file;
 }
 
+juce::String EventLog::getCurrentId() const
+{
+    return getCurrentFile().getFileNameWithoutExtension();
+}
+
+bool EventLog::isServiceId (const juce::String& id)
+{
+    return id.startsWith ("service-") && id.length() < 40 && id.containsOnly ("service-0123456789");
+}
+
+juce::File EventLog::fileFor (const juce::String& id) const
+{
+    return isServiceId (id) ? folder.getChildFile (id + ".txt") : juce::File();
+}
+
+bool EventLog::parseLine (const juce::String& text, Line& l)
+{
+    // As format() writes it: "2026-01-11 09:30:00  Problem  Plugins      the sentence"
+    if (text.length() < 43)
+        return false;
+
+    const int year = text.substring (0, 4).getIntValue(), month = text.substring (5, 7).getIntValue(), day = text.substring (8, 10).getIntValue();
+    if (year < 2000 || month < 1 || month > 12 || day < 1 || day > 31)
+        return false;
+
+    l.time = juce::Time (year, month - 1, day, text.substring (11, 13).getIntValue(), text.substring (14, 16).getIntValue(),
+                         text.substring (17, 19).getIntValue(), 0, true);
+    const auto word = text.substring (21, 28).trim();
+    l.level = word == "Problem" ? Level::problem : word == "Warning" ? Level::warning : Level::info;
+    l.category = text.substring (30, 41).trim();
+    l.text = text.substring (43);
+    return true;
+}
+
+std::vector<EventLog::ServiceInfo> EventLog::listServices()
+{
+    {
+        const juce::ScopedLock sl (linesLock);
+        if (servicesCacheChanges == changes.load())
+            return servicesCache;
+    }
+
+    const auto changesNow = changes.load();
+    const auto currentId = getCurrentId();
+    std::vector<ServiceInfo> list;
+
+    for (auto& f : folder.findChildFiles (juce::File::findFiles, false, "service-*.txt"))
+    {
+        const auto id = f.getFileNameWithoutExtension();
+        if (! isServiceId (id))
+            continue;
+
+        ServiceInfo info;
+        if (id != currentId)
+        {
+            const juce::ScopedLock sl (linesLock);
+            const auto known = oldServices.find (id);
+            if (known != oldServices.end())
+                info = known->second;
+        }
+
+        if (info.id.isEmpty())
+        {
+            info.id = id;
+            // "service-2026-01-11-093000": the service's start
+            info.start = juce::Time (id.substring (8, 12).getIntValue(), id.substring (13, 15).getIntValue() - 1, id.substring (16, 18).getIntValue(),
+                                     id.substring (19, 21).getIntValue(), id.substring (21, 23).getIntValue(), id.substring (23, 25).getIntValue(), 0, true);
+            if (id != currentId)
+            {
+                for (auto& text : juce::StringArray::fromLines (f.loadFileAsString()))
+                {
+                    Line l;
+                    if (parseLine (text, l))
+                    {
+                        ++info.events;
+                        if (l.level == Level::problem)
+                            ++info.problems;
+                    }
+                }
+                const juce::ScopedLock sl (linesLock);
+                oldServices[id] = info;
+            }
+        }
+
+        info.current = id == currentId;
+        if (info.current)
+        {
+            const juce::ScopedLock sl (linesLock);
+            info.events = currentEvents;
+            info.problems = currentProblems;
+        }
+        list.push_back (info);
+    }
+
+    // The current one may have no file when it can't be written
+    if (std::none_of (list.begin(), list.end(), [] (const ServiceInfo& i) { return i.current; }) && currentId.isNotEmpty())
+    {
+        const juce::ScopedLock sl (linesLock);
+        list.push_back ({ currentId, juce::Time::getCurrentTime(), currentEvents, currentProblems, true });
+    }
+
+    std::sort (list.begin(), list.end(), [] (const ServiceInfo& a, const ServiceInfo& b) { return a.id > b.id; });
+
+    const juce::ScopedLock sl (linesLock);
+    servicesCache = list;
+    servicesCacheChanges = changesNow;
+    return list;
+}
+
+std::vector<EventLog::Line> EventLog::getLines (const juce::String& serviceId) const
+{
+    if (serviceId.isEmpty() || serviceId == getCurrentId())
+        return getLines();
+
+    std::vector<Line> result;
+    const auto f = fileFor (serviceId);
+    if (f.existsAsFile())
+        for (auto& text : juce::StringArray::fromLines (f.loadFileAsString()))
+        {
+            Line l;
+            if (parseLine (text, l))
+                result.push_back (l);
+        }
+
+    constexpr int most = 2000;
+    if ((int) result.size() > most)
+        result.erase (result.begin(), result.end() - most);
+    return result;
+}
+
+juce::String EventLog::getText (const juce::String& serviceId) const
+{
+    const bool current = serviceId.isEmpty() || serviceId == getCurrentId();
+    const auto f = current ? getCurrentFile() : fileFor (serviceId);
+    if (f.existsAsFile())
+        return f.loadFileAsString();
+
+    // Can't be written to disk: what's in memory
+    juce::String text;
+    if (current)
+        for (auto& l : getLines())
+            text << format (l) << "\n";
+    return text;
+}
+
 int EventLog::removeOldFiles()
 {
     int removed = 0;
@@ -111,6 +256,8 @@ void EventLog::openService()
 {
     const juce::ScopedLock sl (linesLock);
     lines.clear();
+    currentEvents = currentProblems = 0;
+    ++changes;
     writeFailed = false;
     file = folder.getChildFile ("service-" + juce::Time::getCurrentTime().formatted ("%Y-%m-%d-%H%M%S") + ".txt");
     for (int n = 2; file.exists(); ++n)   // two services in the same second
@@ -121,6 +268,10 @@ void EventLog::remember (const Line& l)
 {
     const juce::ScopedLock sl (linesLock);
     lines.push_back (l);
+    ++currentEvents;
+    if (l.level == Level::problem)
+        ++currentProblems;
+    ++changes;
     if ((int) lines.size() > keepInMemory)
         lines.erase (lines.begin());
 }

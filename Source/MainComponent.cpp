@@ -12,6 +12,7 @@
 #include "RoutingScreen.h"
 #include "SnapshotsPanel.h"
 #include "DevicesPanel.h"
+#include "LogPanel.h"
 #include "GainReduction.h"
 #include <algorithm>
 
@@ -424,8 +425,9 @@ MainComponent::MainComponent()
         juce::Component::SafePointer<MainComponent> safe (this);
         IsolatedPlugin::onEvent = [safe] (const juce::String& text)
         {
+            // A restart that worked is a warning (it may have caused a gap); stopped or failed is a problem
+            EventLog::get().log (text.endsWith ("was restarted with its settings") ? EventLog::Level::warning : EventLog::Level::problem, "Plugins", text);
             if (safe == nullptr) return;
-            EventLog::get().log (EventLog::Level::problem, "Plugins", text);
             safe->consoleNote = text;
             safe->repaint();
         };
@@ -442,7 +444,7 @@ MainComponent::MainComponent()
     bpmDisplay = std::make_unique<BpmDisplay> (engine);
     statusBar = std::make_unique<StatusBar> (*this);
 
-    for (juce::Button* b : { (juce::Button*) &devicesButton, (juce::Button*) &routingButton, (juce::Button*) &scopeButton,
+    for (juce::Button* b : { (juce::Button*) &devicesButton, (juce::Button*) &routingButton, (juce::Button*) &scopeButton, (juce::Button*) &logButton,
                              (juce::Button*) &scanButton, (juce::Button*) &storeSceneButton, (juce::Button*) &addRackButton,
                              (juce::Button*) &windowModeButton, (juce::Button*) &rackViewButton, (juce::Button*) &overviewButton, (juce::Button*) &stackRowsButton, (juce::Button*) &saveButton,
                              (juce::Button*) &loadButton, (juce::Button*) &tapButton, (juce::Button*) &prevSceneButton,
@@ -463,6 +465,7 @@ MainComponent::MainComponent()
     routingButton.setLabel ("Routing");
     scanButton.setLabel ("Plugins");
     scopeButton.setLabel ("Snapshots");
+    logButton.setLabel ("Log");
     addRackButton.setLabel ("Add Rack");
     overviewButton.setLabel ("Channels");
     rackViewButton.setLabel ("Rack");
@@ -472,6 +475,7 @@ MainComponent::MainComponent()
     devicesButton.onClick    = [this] { toggleTool (devicesWindow, [this] { showDevices(); }); };
     routingButton.onClick    = [this] { toggleTool (routingWindow, [this] { showRouting (selectedRack); }); };
     scopeButton.onClick      = [this] { toggleTool (scopeWindow, [this] { showScope(); }); };
+    logButton.onClick        = [this] { toggleTool (logWindow, [this] { showLog(); }); };
     scanButton.onClick       = [this] { toggleTool (pluginsWindow, [this] { showPluginScanner(); }); };
     storeSceneButton.onClick = [this] { showStoreSceneDialog(); };
     addRackButton.onClick    = [this] { addRack(); strips.startRename (selectedRack); };
@@ -701,6 +705,7 @@ MainComponent::~MainComponent()
     shortcutsWindow.reset();
     routingWindow.reset();
     scopeWindow.reset();
+    logWindow.reset();
     rackDialog.reset();
     sceneDialog.reset();
     pickerOverlay.reset();
@@ -780,11 +785,11 @@ void MainComponent::resized()
 
     // Labels under the icons when there's room for them
     Theme::IconButton* labelled[] = { &saveButton, &loadButton, &devicesButton, &routingButton, &scanButton,
-                                      &scopeButton, &addRackButton, &overviewButton, &rackViewButton, &windowModeButton, &stackRowsButton };
+                                      &scopeButton, &logButton, &addRackButton, &overviewButton, &rackViewButton, &windowModeButton, &stackRowsButton };
     int labelledWidth = 0;
     for (auto* b : labelled)
         labelledWidth += b->getLabelledWidth() - 40;
-    const bool showLabels = bar.getWidth() >= 1010 + labelledWidth;
+    const bool showLabels = bar.getWidth() >= 1054 + labelledWidth;
     for (auto* b : labelled)
         b->setShowsLabel (showLabels);
     auto w = [showLabels] (Theme::IconButton& b) { return showLabels ? b.getLabelledWidth() : 40; };
@@ -813,7 +818,7 @@ void MainComponent::resized()
     group ({ { &prevSceneButton, 34 }, { nullptr, 168 }, { &nextSceneButton, 34 }, { &storeSceneButton, 64 } });
     // Views: what the main window shows. Then the rack controls.
     group ({ { &overviewButton, w (overviewButton) }, { &rackViewButton, w (rackViewButton) }, { &devicesButton, w (devicesButton) }, { &routingButton, w (routingButton) },
-             { &scanButton, w (scanButton) }, { &scopeButton, w (scopeButton) } });
+             { &scanButton, w (scanButton) }, { &scopeButton, w (scopeButton) }, { &logButton, w (logButton) } });
     group ({ { &addRackButton, w (addRackButton) }, { &addRacksArrow, 18 }, { &windowModeButton, w (windowModeButton) }, { &stackRowsButton, w (stackRowsButton) } });
     group ({ { bpmDisplay.get(), 84 }, { &tapButton, 60 } }, true);
 
@@ -1914,6 +1919,7 @@ void MainComponent::updateToolButtons()
     devicesButton.setToggleState (front (devicesWindow), juce::dontSendNotification);
     routingButton.setToggleState (front (routingWindow), juce::dontSendNotification);
     scopeButton.setToggleState (front (scopeWindow), juce::dontSendNotification);
+    logButton.setToggleState (front (logWindow), juce::dontSendNotification);
     scanButton.setToggleState (front (pluginsWindow), juce::dontSendNotification);
     updateViewButtons();
 }
@@ -2074,6 +2080,25 @@ void MainComponent::showDevices()
             if (safe == nullptr) return;
             safe->devicesPanel = nullptr;
             safe->devicesWindow.reset();
+        });
+    });
+}
+
+void MainComponent::showLog()
+{
+    if (logWindow != nullptr)
+    {
+        logWindow->toFront (true);
+        return;
+    }
+
+    juce::Component::SafePointer<MainComponent> safe (this);
+    logWindow = std::make_unique<ToolWindow> (*this, "Log", new LogPanel (live), "logWindow", [safe]
+    {
+        juce::MessageManager::callAsync ([safe]
+        {
+            if (safe == nullptr) return;
+            safe->logWindow.reset();
         });
     });
 }
@@ -3718,6 +3743,60 @@ void MainComponent::addWebEditState (juce::DynamicObject& r, const juce::String&
             r.setProperty ("consoleLog", lv);
         }
 
+    // The event log: the current service's lines and the list of services (while a screen watches), or one older service
+    if (has ("eventLog"))
+    {
+        auto& log = EventLog::get();
+        auto lineVar = [] (const EventLog::Line& l)
+        {
+            return juce::var (juce::Array<juce::var> { (double) l.time.toMilliseconds(), (int) l.level, l.category, l.text });
+        };
+
+        // The lines only change when the log does: built again only then
+        static int builtFor = -1;
+        static juce::Array<juce::var> currentLines;
+        const int count = log.getChangeCount();
+        if (count != builtFor)
+        {
+            currentLines.clear();
+            for (auto& l : log.getLines())
+                currentLines.add (lineVar (l));
+            builtFor = count;
+        }
+
+        juce::Array<juce::var> services;
+        for (auto& s : log.listServices())
+            services.add (juce::Array<juce::var> { s.id, (double) s.start.toMilliseconds(), s.events, s.problems, s.current });
+
+        auto ev = obj();
+        auto* o = ev.getDynamicObject();
+        o->setProperty ("count", count);
+        o->setProperty ("id", log.getCurrentId());
+        o->setProperty ("lines", currentLines);
+        o->setProperty ("services", services);
+        r.setProperty ("eventLog", ev);
+    }
+
+    for (auto& part : juce::StringArray::fromTokens (query, "&", ""))
+    {
+        const auto id = part.fromFirstOccurrenceOf ("=", false, false);
+        if (part.startsWith ("eventLogLines=") && EventLog::isServiceId (id))
+        {
+            juce::Array<juce::var> lines;
+            for (auto& l : EventLog::get().getLines (id))
+                lines.add (juce::Array<juce::var> { (double) l.time.toMilliseconds(), (int) l.level, l.category, l.text });
+            auto lv = obj();
+            lv.getDynamicObject()->setProperty ("lines", lines);
+            r.setProperty ("eventLogLines", lv);
+        }
+        else if (part.startsWith ("eventLogText=") && EventLog::isServiceId (id))
+        {
+            auto tv = obj();
+            tv.getDynamicObject()->setProperty ("text", EventLog::get().getText (id));
+            r.setProperty ("eventLogText", tv);
+        }
+    }
+
     // One snapshot in detail: what recalling it would change, and what it recalls
     for (auto& part : juce::StringArray::fromTokens (query, "&", ""))
         if (part.startsWith ("snapshot="))
@@ -4028,6 +4107,10 @@ bool MainComponent::handleServerCommand (const juce::String& cmd, const juce::va
     else if (cmd == "consoleRemove")
     {
         live.removeConsole ((int) c["console"]);
+    }
+    else if (cmd == "eventLogNewService")
+    {
+        EventLog::get().startNewService();
     }
     else if (cmd == "consoleLearn")
     {

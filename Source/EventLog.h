@@ -1,5 +1,6 @@
 #pragma once
 #include <juce_core/juce_core.h>
+#include <map>
 
 // What happened during a service, in plain words. One text file per service,
 // written as events happen (so a crash or power cut keeps it), old files
@@ -21,6 +22,15 @@ public:
         juce::String text;
     };
 
+    // A service's file, for the Services list ("service-2026-01-11-093000")
+    struct ServiceInfo
+    {
+        juce::String id;
+        juce::Time start;
+        int events = 0, problems = 0;
+        bool current = false;
+    };
+
     // The app's log, in the settings folder ("logs")
     static EventLog& get();
 
@@ -40,6 +50,19 @@ public:
     // Events thrown away because the queue was full
     int getDroppedCount() const { return dropped.load(); }
     juce::File getCurrentFile() const;
+
+    // For the Log view. The change count goes up with every line, so a screen can tell when to redraw.
+    int getChangeCount() const { return changes.load(); }
+    juce::String getCurrentId() const;
+    // Every service kept, newest first
+    std::vector<ServiceInfo> listServices();
+    // One service's lines (empty id = the current one: the latest 500; an older one: the last 2000 in its file)
+    std::vector<Line> getLines (const juce::String& serviceId) const;
+    // One service's whole text, as saved in its file; empty if there is no such service
+    juce::String getText (const juce::String& serviceId) const;
+    // Ids come from other computers: only the form of a service file's name is accepted
+    static bool isServiceId (const juce::String&);
+    static bool parseLine (const juce::String&, Line&);
 
     // Removes service files older than keepDays (not the current one); returns how many
     int removeOldFiles();
@@ -64,6 +87,7 @@ private:
     void write (const Line&);
     void openService();
     void remember (const Line&);
+    juce::File fileFor (const juce::String& serviceId) const;
 
     static constexpr int queueSize = 256;
     static constexpr int keepInMemory = 500;
@@ -83,6 +107,11 @@ private:
     mutable juce::CriticalSection linesLock;
     std::vector<Line> lines;
     juce::File file;
+    int currentEvents = 0, currentProblems = 0;
+    std::atomic<int> changes { 0 };
+    std::map<juce::String, ServiceInfo> oldServices;       // older files don't change: counted once
+    std::vector<ServiceInfo> servicesCache;
+    int servicesCacheChanges = -1;
     bool writeFailed = false;
     juce::int64 lastCleanup = 0;
 
