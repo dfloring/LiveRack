@@ -195,6 +195,10 @@ struct ClientPreview
                 {
                     std::cerr << "CLIENT export: text has the end line " << text.contains ("Service ended") << " and dates " << text.containsChar ('-') << " (expect 1, 1)" << std::endl;
                 });
+                l.exportEventLog ({}, [] (const juce::String& text)
+                {
+                    std::cerr << "CLIENT export current: text has the start line " << text.contains ("Service started") << " (expect 1)" << std::endl;
+                });
             });
             at (13500, c, [] (ClientComponent&, View& v)
             {

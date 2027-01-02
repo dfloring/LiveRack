@@ -864,7 +864,7 @@ void RemoteConnection::startNewService()   { sendCommand (make ("eventLogNewServ
 void RemoteConnection::exportEventLog (const juce::String& id, std::function<void (const juce::String&)> done)
 {
     auto* extra = new juce::DynamicObject();
-    extra->setProperty ("service", id);
+    extra->setProperty ("service", id.isEmpty() ? state["eventLog"]["id"].toString() : id);   // the server wants a real id
     request ("eventLogText", juce::var (extra), [done = std::move (done)] (const juce::var& data)
     {
         done (data["eventLogText"]["text"].toString());

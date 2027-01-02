@@ -358,6 +358,7 @@ def scenarios():
                   r"CLIENT new service: services 1 more, newest is current 1, lines in it 1 \(expect 1 more, 1, 1\)",
                   r"CLIENT old service: loaded 1 says ended 1 panel strip 'Viewing \d\d \w\w\w service, not live' \(expect",
                   r"CLIENT export: text has the end line 1 and dates 1 \(expect 1, 1\)",
+                  r"CLIENT export current: text has the start line 1 \(expect 1\)",
                   r"CLIENT server gone: connected 0 strip 'Not connected to the server' rows kept 1 \(expect",
                   r"CLIENT server back: connected 1 strip '' rows 1 \(expect"]),
         S("client-click", "Client: pick a server on the connect screen (the 0.28.0 crash)",
